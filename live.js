@@ -77,15 +77,18 @@ function region(x, y) {
   return { area: "jungle", side, half, u, v };
 }
 
-function start(id, team) {
+// test = a pretend match from test mode: tracked the same way, never read from or written to disk
+function start(id, team, test) {
   const file = path.join(DIR, id + ".json");
   let old = null;
-  try { old = JSON.parse(fs.readFileSync(file, "utf8")); } catch {}
+  if (!test) try { old = JSON.parse(fs.readFileSync(file, "utf8")); } catch {}
   rec = old || { matchId: id, team, heroId: null, pos: null, fountain: null, samples: [], deaths: [], items: {}, attacks: [], events: [], tp: { with: 0, without: 0 }, goals: null };
+  if (test) rec.test = true;
   buf = []; prev = null; act = new Map(); bld = {}; seenEv = new Set(); track = {};
 }
+function reset() { rec = null; buf = []; prev = null; act = new Map(); bld = {}; seenEv = new Set(); track = {}; }
 function save() {
-  if (!rec) return;
+  if (!rec || rec.test) return;
   try { fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(path.join(DIR, rec.matchId + ".json"), JSON.stringify(rec)); } catch {}
 }
 
@@ -138,7 +141,7 @@ function feed(data, ctx = {}) {
   const m = data.map || {};
   const id = m.matchid ? String(m.matchid) : null;
   if (!id || id === "0") return;
-  if (!rec || rec.matchId !== id) start(id, ctx.team || null);
+  if (!rec || rec.matchId !== id) start(id, ctx.team || null, !!ctx.test);
   if (ctx.team) rec.team = ctx.team;
   if (ctx.pos && !rec.pos) rec.pos = ctx.pos;
   if (ctx.goals && !rec.goals) rec.goals = ctx.goals;
@@ -283,7 +286,7 @@ function all() {
 }
 
 module.exports = {
-  feed, finish, load, all, region, evalGoals,
+  feed, finish, load, all, region, evalGoals, reset,
   alerts: () => [...act.values()],
   current: () => rec,
   inBase: () => { const s = prev; return !!(s && rec && rec.fountain && Math.hypot(s.x - rec.fountain.x, s.y - rec.fountain.y) < 2200); },

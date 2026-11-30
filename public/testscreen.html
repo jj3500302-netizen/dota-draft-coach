@@ -1,0 +1,153 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Draft Coach test screen</title>
+<style>
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; overflow:hidden; user-select:none; }
+  body { font:13px/1.4 "Segoe UI", "Leelawadee UI", system-ui, sans-serif; color:#f4eaec;
+    background:radial-gradient(ellipse at 50% 55%, #24301f 0%, #172015 40%, #0b0f0a 100%); }
+  /* a faint pretend map so it reads as "game", not as a desktop */
+  body::before { content:""; position:fixed; inset:0; opacity:.13; pointer-events:none;
+    background:repeating-linear-gradient(45deg, transparent 0 46px, #4f6b3e 46px 48px), repeating-linear-gradient(-45deg, transparent 0 46px, #4f6b3e 46px 48px); }
+  .mark { position:fixed; left:50%; top:47%; transform:translate(-50%,-50%); text-align:center; color:#ffffff1c; font-weight:800; letter-spacing:.2em; pointer-events:none; }
+  .mark b { display:block; font-size:72px; } .mark span { font-size:16px; letter-spacing:.35em; }
+
+  /* Dota's top bar, drawn on a 1920-wide grid where Dota draws it (scaled to this screen) */
+  #tb { position:absolute; left:0; top:0; width:1920px; height:70px; transform-origin:0 0; }
+  .pt { position:absolute; top:0; width:61px; height:40px; background:#111 center/cover no-repeat; border-top:4px solid var(--c); box-shadow:0 1px 0 #000; }
+  .pt.dead { filter:grayscale(1) brightness(.5); }
+  .pt.me::after { content:""; position:absolute; inset:-1px; border:1px solid #ffffff55; }
+  .rs { position:absolute; top:40px; width:61px; height:19px; background:#0c0f14ee; color:#fff; font:700 15px/19px "Segoe UI", sans-serif; text-align:center; }
+  .coin { position:absolute; top:41px; width:61px; height:22px; display:flex; justify-content:center; }
+  #mid { position:absolute; left:856px; top:0; width:210px; height:48px; background:linear-gradient(#1d222b, #0d1015); border:1px solid #3a4250; border-top:0; border-radius:0 0 10px 10px; }
+  #mid .sc { position:absolute; top:6px; width:60px; text-align:center; font:700 26px/30px "Segoe UI", sans-serif; }
+  #mid .clk { position:absolute; left:60px; width:88px; top:3px; text-align:center; font:600 13px/16px "Segoe UI", sans-serif; color:#dfe6ee; }
+  #mid .clk i { display:block; font-style:normal; font-size:15px; line-height:20px; }
+
+  #help { position:absolute; width:440px; padding:10px 13px; border-radius:10px; background:#05050fe6; border:1px solid #d5645f99; box-shadow:0 6px 22px #0009; font-size:12.5px; }
+  #help::before { content:""; position:absolute; left:50%; top:-9px; margin-left:-9px; border:9px solid transparent; border-top:0; border-bottom-color:#d5645f99; }
+  #help b { color:#d5645f; display:block; margin-bottom:3px; font-size:13px; }
+  #help ul { margin:4px 0 0; padding-left:18px; } #help li { margin:2px 0; }
+  kbd { font:600 11px "Segoe UI", sans-serif; background:#2e1f2f; border:1px solid #4a2c3e; border-radius:4px; padding:0 4px; }
+
+  #cap { position:absolute; left:50%; bottom:86px; transform:translateX(-50%); width:min(760px, 92vw); padding:10px 14px; border-radius:10px; background:#05050fd9; border:1px solid #4a2c3e; font-size:14px; text-align:center; }
+  #cap u { text-decoration:none; color:#d5645f; font-weight:700; margin-right:6px; }
+  #ctl { position:absolute; left:50%; bottom:18px; transform:translateX(-50%); display:flex; align-items:center; gap:6px; padding:7px 9px; border-radius:12px; background:#05050ff0; border:1px solid #4a2c3e; white-space:nowrap; }
+  #ctl .tag { font-weight:800; color:#d5645f; letter-spacing:.05em; padding:0 4px; }
+  #ctl .clock { font:700 16px "Segoe UI", sans-serif; font-variant-numeric:tabular-nums; min-width:54px; text-align:center; }
+  #ctl button { background:#170f1c; border:1px solid #4a2c3e; color:#cdb8c2; border-radius:7px; padding:4px 9px; font:inherit; font-size:12px; cursor:pointer; }
+  #ctl button:hover { color:#fff; border-color:#d5645f; }
+  #ctl button.on { color:#d5645f; border-color:#d5645f; background:#d5645f1a; }
+  #ctl button.stop { color:#ff8f8a; }
+  #ctl .sep { width:1px; height:22px; background:#4a2c3e; margin:0 3px; }
+</style>
+</head>
+<body>
+<div class="mark"><b>TEST</b><span>DRAFT COACH</span></div>
+<div id="tb"></div>
+<div id="help"></div>
+<div id="cap"></div>
+<div id="ctl"></div>
+<script>
+// A pretend Dota screen behind the in-game windows while a test match runs. The top bar is drawn where Dota
+// draws it on a 1920x1080 screen, so the enemy timer row can be lined up here and the spot is kept for real games.
+const ls = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const mmss = s => (s < 0 ? "-" : "") + Math.floor(Math.abs(s) / 60) + ":" + String(Math.abs(Math.round(s)) % 60).padStart(2, "0");
+const COLORS = { radiant: ["#3375ff", "#66ffbf", "#bf00bf", "#f3f00b", "#ff6b00"], dire: ["#fe86c2", "#a1b447", "#65d9f7", "#008321", "#a46900"] };
+const LEFT = { radiant: 546, dire: 1066 }, W = 62;
+const TXT = {
+  th: { tag: "ทดสอบ", stop: "■ หยุด (Esc)", pause: "⏸ พัก", play: "▶ เล่นต่อ", side: "⇄ สลับฝั่ง",
+    ch: { start: "เริ่มเกม", death: "ตาย", rosh: "Roshan", tower: "ป้อม", lowhp: "เลือดน้อย", late: "ท้ายเกม", end: "จบเกม" },
+    helpT: "จัดแถวจับเวลาศัตรูให้ตรง (ทำครั้งเดียว)",
+    help: ["ลาก <kbd>⋮⋮</kbd> ทางซ้ายของแถวเล็ก ๆ ให้แต่ละช่องอยู่ใต้ฮีโร่ศัตรูพอดี", "กด <kbd>−</kbd> / <kbd>+</kbd> จนระยะห่างตรงกับรูปฮีโร่", "ตำแหน่งจะถูกจำไว้ใช้ในเกมจริง — กด “สลับฝั่ง” แล้วจัดอีกฝั่งด้วย"],
+    cap: { start: "เกมเริ่ม: ดูป๊อปอัปมุมขวาบนก่อน bounty / water rune — ซัพจะมีเตือน stack ตอน :53",
+      death: "Shrine of Wisdom เด้งเตือน แล้วตอน 7:00 คุณตายขณะโดนสตันทั้งที่มีไอเทมแก้ทางพร้อมกด — ระหว่างตายจะมีแผงบอกไอเทมถัดไปและสกิลที่ควรอัป",
+      rosh: "11:40 ศัตรูฆ่า Roshan และเก็บ Aegis — เวลา Aegis / Roshan เกิดใหม่จะเริ่มนับเอง",
+      tower: "ตั้งแต่ 13:10 ป้อมกลางของเราโดนตี — ป๊อปอัปบอกว่าป้อมไหนและเลือดเหลือเท่าไร",
+      lowhp: "14:00 เลือดเหลือน้อย (เสียงเตือนด่วน) แล้ว 14:06 โดน silence ตอนที่ไอเทมแก้ทางพร้อม",
+      late: "หลัง 30:00 เตือนเมื่อเงินไม่พอ buyback — 30:22 ศัตรูซื้อ buyback (Dota แสดงรูปเหรียญใต้ฮีโร่) คลิกช่องของเขาในแถวจับเวลา หรือกด Ctrl+Alt+F1 เพื่อเริ่มนับ 8:00",
+      end: "Ancient ของเราโดนตี (เตือนด่วน) แล้วชนะตอน 35:00" } },
+  en: { tag: "TEST", stop: "■ Stop (Esc)", pause: "⏸ Pause", play: "▶ Play", side: "⇄ Switch side",
+    ch: { start: "Start", death: "Death", rosh: "Roshan", tower: "Tower", lowhp: "Low HP", late: "Late game", end: "End" },
+    helpT: "Line up the enemy timer row (once)",
+    help: ["Drag <kbd>⋮⋮</kbd> at the left of the thin row so each slot sits just under an enemy hero", "Press <kbd>−</kbd> / <kbd>+</kbd> until the spacing matches the portraits", "The spot is kept for real games — press “Switch side” and line up the other side too"],
+    cap: { start: "The match starts: watch the pop-ups at the top right before bounty and water runes. Supports also get stacking reminders at :53.",
+      death: "Shrine of Wisdom pops up, then at 7:00 you die while stunned with a dispel item ready. While dead, a panel shows the next items and skills to take.",
+      rosh: "At 11:40 the enemy kills Roshan and takes the Aegis: the Aegis and Roshan respawn timers start by themselves.",
+      tower: "From 13:10 your mid tower is under attack: a pop-up shows which building and how much HP it has left.",
+      lowhp: "At 14:00 your HP drops low (urgent beep), then at 14:06 you get silenced while your dispel item is ready.",
+      late: "After 30:00 you get a reminder when you can't afford buyback. At 30:22 an enemy buys back (Dota shows a coin icon under them): click their slot in the timer row, or press Ctrl+Alt+F1, to start the 8:00 timer.",
+      end: "Your Ancient is under attack (urgent), then you win at 35:00." } },
+};
+const coinSvg = '<svg width="30" height="22" viewBox="0 0 30 22"><g stroke="#7a5310" stroke-width="1"><ellipse cx="11" cy="16" rx="8" ry="4" fill="#e0a92e"/><ellipse cx="19" cy="13" rx="8" ry="4" fill="#f2c14a"/><ellipse cx="13" cy="9" rx="8" ry="4" fill="#ffd866"/></g></svg>';
+let last = {}, clockBase = 0, clockAt = 0, clockSeen = null;
+const lang = () => (ls("lang", "th") === "en" ? "en" : "th");
+const post = body => fetch("/test", { method: "POST", body: JSON.stringify(body) }).catch(() => {});
+const clockNow = () => { const t = last.test; if (!t) return 0; return clockBase + (t.paused ? 0 : Math.min(2, (performance.now() - clockAt) / 1000 * (t.speed || 1))); };
+
+function drawBar() {
+  const T = last.test, d = last.draft;
+  const k = window.innerWidth / 1920;
+  const tb = document.getElementById("tb");
+  tb.style.transform = "scale(" + k + ")";
+  if (!T || !d) { tb.innerHTML = ""; return; }
+  const top = T.top || {}, sc = T.score || {};
+  let h = "";
+  for (const side of ["radiant", "dire"]) d[side].forEach((s, i) => {
+    const x = LEFT[side] + i * W, st = (top[side] || [])[i] || {};
+    const me = side === T.side && i === 2;
+    h += '<div class="pt' + (st.dead != null ? " dead" : "") + (me ? " me" : "") + '" style="left:' + x + "px;--c:" + COLORS[side][i] + (s.key ? ";background-image:url(/heroes/" + s.key + ".png)" : "") + '"></div>';
+    if (st.dead != null) h += '<div class="rs" style="left:' + x + 'px">' + Math.max(0, Math.round(st.dead)) + "</div>";
+    else if (st.bb) h += '<div class="coin" style="left:' + x + 'px">' + coinSvg + "</div>";
+  });
+  const c = clockNow(), day = Math.floor(Math.max(0, c) / 300) % 2 === 0;
+  h += '<div id="mid"><div class="sc" style="left:0;color:#9be3a6">' + (sc.radiant ?? 0) + '</div><div class="clk"><i>' + (day ? "☀" : "☾") + "</i>" + mmss(c) +
+    '</div><div class="sc" style="right:0;color:#ff9c8f">' + (sc.dire ?? 0) + "</div></div>";
+  tb.innerHTML = h;
+}
+function drawPanels() {
+  const T = last.test, t = TXT[lang()];
+  if (!T) return;
+  const k = window.innerWidth / 1920, foe = T.side === "radiant" ? "dire" : "radiant";
+  const help = document.getElementById("help");
+  help.innerHTML = "<b>" + esc(t.helpT) + "</b><ul>" + t.help.map(x => "<li>" + x + "</li>").join("") + "</ul>";
+  const cx = (LEFT[foe] + 2.5 * W) * k;
+  help.style.left = Math.max(8, Math.min(window.innerWidth - 448, cx - 220)) + "px";
+  help.style.top = Math.round(104 * k) + "px";
+  document.getElementById("cap").innerHTML = "<u>" + esc(t.ch[T.chapter] || "") + "</u>" + esc(t.cap[T.chapter] || "");
+  const chs = (T.chapters || []).map(x => '<button data-at="' + x.t + '" class="' + (x.id === T.chapter ? "on" : "") + '">' + esc(t.ch[x.id] || x.id) + "</button>").join("");
+  const sp = [1, 2, 5].map(v => '<button data-speed="' + v + '" class="' + (T.speed === v ? "on" : "") + '">' + v + "×</button>").join("");
+  const html = '<span class="tag">🧪 ' + esc(t.tag) + '</span><span class="clock" id="cclock"></span><span class="sep"></span>' + chs + '<span class="sep"></span>' + sp +
+    '<button data-act="pause">' + esc(T.paused ? t.play : t.pause) + '</button><button data-act="side">' + esc(t.side) + '</button><span class="sep"></span><button class="stop" data-act="stop">' + esc(t.stop) + "</button>";
+  const ctl = document.getElementById("ctl");
+  if (ctl.dataset.h !== html) { ctl.dataset.h = html; ctl.innerHTML = html; }
+}
+function onData() {
+  const T = last.test;
+  if (T && T.clock !== clockSeen) { clockSeen = T.clock; clockBase = T.clock; clockAt = performance.now(); }
+  drawBar(); drawPanels();
+}
+setInterval(() => { if (last.test) { drawBar(); const el = document.getElementById("cclock"); if (el) el.textContent = mmss(clockNow()); } }, 250);
+const es = new EventSource("/events");
+es.onmessage = e => { last = JSON.parse(e.data); onData(); };
+window.addEventListener("resize", onData);
+
+document.getElementById("ctl").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b || !last.test) return;
+  const T = last.test;
+  if (b.dataset.at) post({ action: "game", at: +b.dataset.at });
+  else if (b.dataset.speed) post({ action: "speed", speed: +b.dataset.speed });
+  else if (b.dataset.act === "pause") post({ action: "pause" });
+  else if (b.dataset.act === "side") post({ action: "game", at: Math.round(clockNow()), side: T.side === "radiant" ? "dire" : "radiant" });
+  else if (b.dataset.act === "stop") post({ action: "stop" });
+});
+window.addEventListener("keydown", e => {
+  if (e.key === "Escape") post({ action: "stop" });
+  if (e.key === " ") { e.preventDefault(); post({ action: "pause" }); }
+});
+</script>
+</body>
+</html>

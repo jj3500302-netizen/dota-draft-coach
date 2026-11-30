@@ -39,7 +39,7 @@ else {
       if (!fs.existsSync(mine) && fs.existsSync(seed)) fs.copyFileSync(seed, mine);
       process.env.DRAFTCOACH_DATA = dir;
     }
-    const { ready, PORT } = require("./server");
+    const { ready, PORT, onTest, stopTest } = require("./server");
     await ready;
     ipcMain.handle("gsi-setup", () => gsiSetup);
     const area = screen.getPrimaryDisplay().workArea;
@@ -58,6 +58,7 @@ else {
 
     // In a match: a tiny see-through window with the live numbers and the pop-up alerts.
     // It is click-through except over its strip, and never takes focus away from the game.
+    let testNow = null, testScreen = null;   // test mode state from the server, and its pretend game screen
     const hudFile = path.join(app.getPath("userData"), "hud-pos.json");
     const pb = screen.getPrimaryDisplay().bounds, hk = pb.width / 1920;
     let hudPos = { x: pb.x + pb.width - 330, y: pb.y + Math.round(70 * hk) };
@@ -72,7 +73,8 @@ else {
     hud.loadURL(`http://127.0.0.1:${PORT}/hud`);
     hud.on("moved", () => { const b = hud.getBounds(); try { fs.writeFileSync(hudFile, JSON.stringify({ x: b.x, y: b.y })); } catch {} });
     ipcMain.on("hud-live", (_e, on) => {
-      if (on) { hud.showInactive(); if (win.isVisible()) { win.hide(); hiddenForGame = true; } }
+      // a test without the pretend game screen keeps this window open (it has the test controls)
+      if (on) { hud.showInactive(); if (win.isVisible() && !(testNow && !testNow.screen)) { win.hide(); hiddenForGame = true; } }
       else { hud.hide(); if (hiddenForGame) { win.show(); hiddenForGame = false; } }
     });
     ipcMain.on("hud-mouse", (_e, inside) => hud.setIgnoreMouseEvents(!inside, { forward: true }));
@@ -85,7 +87,9 @@ else {
     const tmrFile = path.join(app.getPath("userData"), "timers-pos.json");
     let tmrPos = {}, tmrSide = "dire";
     try { tmrPos = JSON.parse(fs.readFileSync(tmrFile, "utf8")); } catch {}
-    const tmrDefault = (side) => ({ x: pb.x + Math.round((side === "radiant" ? 520 : 1070) * hk) - 14, y: pb.y + Math.round(46 * hk) });
+    // Dota's top-bar portraits start at x 546 (Radiant) / 1066 (Dire) on a 1920-wide screen, 62 px apart, and the
+    // respawn times sit just under them (to y ~62), so the row goes below those; 14 = page padding + the drag grip
+    const tmrDefault = (side) => ({ x: pb.x + Math.round((side === "radiant" ? 546 : 1066) * hk) - 14, y: pb.y + Math.round(62 * hk) });
     const tmrPlace = () => { const p = tmrPos[tmrSide]; const b = tmr.getBounds(); const at = p && onScreen({ ...p, width: b.width, height: b.height }) ? p : tmrDefault(tmrSide); tmr.setPosition(at.x, at.y); };
     tmr = new BrowserWindow({
       width: 440, height: 26, show: false, frame: false, transparent: true, resizable: false, hasShadow: false, skipTaskbar: true, focusable: false, alwaysOnTop: true,
@@ -100,6 +104,23 @@ else {
     ipcMain.on("timers-mouse", (_e, inside) => tmr.setIgnoreMouseEvents(!inside, { forward: true }));
     ipcMain.on("timers-size", (_e, w) => { const b = tmr.getBounds(); tmr.setBounds({ x: b.x, y: b.y, width: Math.max(200, Math.min(900, Math.round(+w) || 440)), height: 26 }); });
     ipcMain.on("timers-side", (_e, side) => { if (side === "radiant" || side === "dire") { tmrSide = side; tmrPlace(); } });
+
+    // Test mode: a pretend game screen (Dota's top bar drawn where Dota draws it) behind the in-game windows,
+    // so they can be checked and the timer row lined up without playing. Only while a test match runs.
+    const showTestScreen = (on) => {
+      if (on && !testScreen) {
+        const w = new BrowserWindow({
+          x: pb.x, y: pb.y, width: pb.width, height: pb.height, frame: false, fullscreen: true, show: false,
+          backgroundColor: "#0b0f0a", title: "Draft Coach test", autoHideMenuBar: true,
+        });
+        testScreen = w;
+        w.loadURL(`http://127.0.0.1:${PORT}/testscreen`);
+        w.once("ready-to-show", () => { if (testScreen === w) { w.show(); w.focus(); } });
+        // closed by the player (Alt+F4) while the test match still runs: end the test
+        w.on("closed", () => { if (testScreen !== w) return; testScreen = null; if (testNow && testNow.kind === "game" && testNow.screen) stopTest(); });
+      } else if (!on && testScreen) { const w = testScreen; testScreen = null; w.destroy(); }
+    };
+    if (onTest) onTest((t) => { testNow = t; showTestScreen(!!(t && t.kind === "game" && t.screen)); });
 
     // hotkeys that work while Dota has focus: Ctrl+Alt+1-5 position, Ctrl+Alt+0 back to "read from screen", Ctrl+Alt+I item hints
     const hotkey = (k) => { for (const w of [win, hud, tmr]) if (w && !w.isDestroyed()) w.webContents.send("hotkey", k); };

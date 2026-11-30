@@ -199,9 +199,11 @@
 <div class="bar">
   <span class="logo"></span><b>Draft Coach</b>
   <span class="pill" id="status"><i></i><span>กำลังเชื่อมต่อ</span></span>
-  <span class="tools"><button class="tbtn ic" id="gear">⚙</button><button class="tbtn ic" id="mode">◧</button><button class="tbtn ic dk" id="min">—</button><button class="tbtn ic dk" id="close">✕</button></span>
+  <span class="tools"><button class="tbtn ic" id="testbtn">🧪</button><button class="tbtn ic" id="gear">⚙</button><button class="tbtn ic" id="mode">◧</button><button class="tbtn ic dk" id="min">—</button><button class="tbtn ic dk" id="close">✕</button></span>
 </div>
+<div class="testbar" id="testbar" hidden></div>
 <div class="prof" id="prof" hidden></div>
+<div class="settings testp" id="testpanel" hidden></div>
 <div class="settings" id="settings" hidden>
   <label class="dk"><span data-i="opacity"></span><input type="range" id="opacity" min="40" max="100" step="5"><span id="opv"></span></label>
   <div class="row"><button class="tbtn" id="lang"></button><button class="pin on" id="pin" data-i="pin"></button><button class="tbtn" id="sound"></button></div>
@@ -282,7 +284,7 @@ const T = {
     rec: "ควรหยิบ", avoid: "ควรเลี่ยง", lgc: "ชนะทางศัตรู", lgs: "เข้ากับเพื่อน", lgn: "ทีมยังขาด", lgw: "ข้อควรระวัง",
     pos: { 1: "Carry (เซฟเลน)", 2: "Mid (เลนกลาง)", 3: "Offlane (ออฟเลน)", 4: "Support (ซัพพอร์ต)", 5: "Hard support (ซัพพอร์ตหลัก)" },
     role: { Initiator: "ตัวเปิดไฟต์", Disabler: "ตัวคุม (stun/disable)", Durable: "ตัวถึก", Pusher: "ตัวดันป้อม" },
-    stOff: "ไม่ได้เชื่อมต่อ", stLive: "กำลังอ่านดราฟ", stGame: "อยู่ในเกม", stWait: "รอเข้าเกม",
+    stOff: "ไม่ได้เชื่อมต่อ", stLive: "กำลังอ่านดราฟ", stGame: "อยู่ในเกม", stWait: "รอเข้าเกม", stTest: "โหมดทดสอบ",
     you: "คุณ", read: p => `· อ่านจาก ranked roles: ${p}`, manual: p => `· เลือกเอง: ${p}`,
     ask: "· เกมนี้ไม่มีป้ายตำแหน่ง — กดเลือกตำแหน่งที่คุณจะเล่น", notyet: "· ยังอ่านไม่ได้ — กดเลือกเองได้",
     counter: (h, p) => `ชนะทาง ${h} ${p}`, synergy: (h, p) => `เข้ากับ ${h} ${p}`, need: r => `ทีมยังขาด${r}`,
@@ -328,7 +330,7 @@ const T = {
     rec: "Pick", avoid: "Avoid", lgc: "Counters enemy", lgs: "Fits teammate", lgn: "Team needs", lgw: "Watch out",
     pos: { 1: "Carry (safe lane)", 2: "Mid", 3: "Offlane", 4: "Support", 5: "Hard support" },
     role: { Initiator: "an initiator", Disabler: "disables/stuns", Durable: "a tank", Pusher: "a pusher" },
-    stOff: "Disconnected", stLive: "Reading draft", stGame: "In game", stWait: "Waiting for a game",
+    stOff: "Disconnected", stLive: "Reading draft", stGame: "In game", stWait: "Waiting for a game", stTest: "Test mode",
     you: "You", read: p => `· from ranked roles: ${p}`, manual: p => `· chosen: ${p}`,
     ask: "· no role labels in this game — pick the position you will play", notyet: "· not read yet — you can pick it yourself",
     counter: (h, p) => `Good vs ${h} ${p}`, synergy: (h, p) => `Works with ${h} ${p}`, need: r => `Team needs ${r}`,
@@ -417,7 +419,7 @@ function card(h, i, bad) {
   const mineChip = h.me && h.me.games >= 5 ? [chip({ t: "me", g: h.me.games, w: Math.round(h.me.win / h.me.games * 100) })] : [];
   const chips = bad ? h.warnings.map(chip).concat(h.reasons.slice(0, 1).map(chip)) : mineChip.concat(h.reasons.map(chip), h.warnings.map(chip));
   const share = h.posShare != null ? t.share(Math.round(h.posShare * 100)) : "";
-  return `<div class="card ${!bad && i === 0 ? "top" : ""}" data-name="${esc(h.name)}" title="${esc(t.copyTip)}">
+  return `<div class="card ${!bad && i === 0 ? "top" : ""}" data-name="${esc(h.name)}" data-key="${esc(h.key)}" title="${esc(t.copyTip)}">
     <div class="pic"><img src="/heroes/${h.key}.png" alt=""><span class="rank">${i + 1}</span></div>
     <div><div class="name">${esc(h.name)}</div>${!bad && h.main ? `<div class="mainr">${esc(mainText(h.main))}</div>` : ""}<div class="meta">${t.winrate} ${(h.winrate * 100).toFixed(1)}%${share}</div></div>
     <div class="score ${h.score >= 0 ? "pos" : "neg"}">${h.score >= 0 ? "+" : ""}${h.score.toFixed(1)}<small>${t.score}</small></div><div class="chips">${chips.join("")}</div></div>`;
@@ -447,9 +449,9 @@ function render() {
   document.getElementById("mutes").innerHTML = MUTABLE.map(id => `<button data-id="${id}" class="${muted.has(id) ? "" : "on"}">${esc(t.obj[id])}</button>`).join("");
   drawSettings();
   const st = document.getElementById("status");
-  if (inGame) { st.classList.toggle("live", connected); st.lastElementChild.textContent = connected ? t.stGame : t.stOff; renderGame(); tick(); return; }
+  if (inGame) { st.classList.toggle("live", connected); st.lastElementChild.textContent = !connected ? t.stOff : last.test ? t.stTest : t.stGame; renderGame(); tick(); return; }
   st.classList.toggle("live", connected && capturing);
-  st.lastElementChild.textContent = !connected ? t.stOff : capturing ? t.stLive : gsi.state ? t.stGame : t.stWait;
+  st.lastElementChild.textContent = !connected ? t.stOff : last.test ? t.stTest : capturing ? t.stLive : gsi.state ? t.stGame : t.stWait;
 
   for (const side of ["radiant", "dire"]) {
     const el = document.getElementById(side);
@@ -552,7 +554,7 @@ const muted = new Set(store.get("muted", "").split(",").filter(Boolean));
 let rosh = null, torm = null, timerMatch = null;      // manual timers: clock time of the kill
 const alerted = new Set();
 const mmss = s => { const n = Math.max(0, Math.round(s)); return Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0"); };
-const clockNow = () => { const g = last.game; return !g ? 0 : clockBase + (g.paused ? 0 : Math.min(3, (performance.now() - clockAt) / 1000)); };
+const clockNow = () => { const g = last.game; return !g ? 0 : clockBase + (g.paused ? 0 : Math.min(3, (performance.now() - clockAt) / 1000 * ((last.test && last.test.speed) || 1))); };
 function pctl(table, v) {   // share of players this value beats (0-99), from OpenDota percentile points
   if (!table || !table.length) return null;
   if (v <= table[0].value) return Math.round(table[0].percentile * 100 * v / Math.max(1, table[0].value));
@@ -1399,6 +1401,128 @@ renderExtra();
   .ghist .up, .ghist b.up { color:var(--good); } .ghist .down, .ghist b.down { color:var(--dire); }
   .tcard { display:grid; grid-template-columns:10px 1fr; gap:8px; align-items:start; font-size:12.5px; padding:3px 0; }
   .tcard i { width:8px; height:8px; border-radius:50%; background:var(--muted); margin-top:6px; } .tcard.good i { background:var(--good); } .tcard.bad i { background:var(--bad); }
+</style>
+<script>
+// ---------- test mode: try every feature without playing (the server plays a pretend draft / match, testmode.js) ----------
+const TT = {
+  th: { title: "โหมดทดสอบ", sub: "ลองทุกฟีเจอร์โดยไม่ต้องเล่นเกมจริง — ไม่มีอะไรถูกบันทึก (ไม่มีรายงาน ไม่นับ MMR)",
+    pos: "ตำแหน่ง", side: "ฝั่ง", speed: "ความเร็ว", screen: "แสดงหน้าจอเกมจำลองด้านหลัง (ไว้จัดแถวจับเวลาศัตรูให้ตรง)",
+    draft: "🧪 ทดสอบดราฟ", draftSub: "ฮีโร่จะถูกเลือกทีละตัว พอถึงตาคุณให้คลิกฮีโร่ที่แนะนำ",
+    game: "ทดสอบในเกม — เริ่มที่", stop: "■ หยุดทดสอบ", busy: "ตอนนี้อยู่ในดราฟ/เกมจริง — ทดสอบได้หลังจบเกม",
+    ch: { start: "เริ่มเกม", death: "ตาย + แผงคำแนะนำ", rosh: "Roshan + Aegis", tower: "ป้อมโดนตี", lowhp: "เลือดน้อย + silence", late: "ท้ายเกม: buyback", end: "Ancient โดนตี + ชนะ" },
+    barDraft: "ทดสอบดราฟ", barTurn: "ถึงตาคุณ — คลิกฮีโร่เพื่อเลือก", barAuto: n => `(เลือกให้อัตโนมัติใน ${n} วิ)`, barPicks: "ฮีโร่กำลังถูกเลือก…", barDone: "ดราฟเสร็จแล้ว",
+    playGame: "▶ เล่นเกมทดสอบต่อ", barGame: "เกมทดสอบ", barOver: "เกมทดสอบจบแล้ว (ชนะ) — หลังเกมจริง รายงานจะขึ้นในแท็บรายงาน", lastReport: "ดูรายงานเกมล่าสุด", close: "ปิดโหมดทดสอบ",
+    picked: n => `เลือก ${n} แล้ว (ทดสอบ)` },
+  en: { title: "Test mode", sub: "Try every feature without playing a real match. Nothing is saved (no report, no MMR change).",
+    pos: "Position", side: "Side", speed: "Speed", screen: "Show a pretend game screen behind (to line up the enemy timer row)",
+    draft: "🧪 Test the draft", draftSub: "Heroes get picked one by one; on your turn, click a suggested hero",
+    game: "Test a match — start at", stop: "■ Stop test", busy: "You're in a real draft or match — test after it ends",
+    ch: { start: "Game start", death: "Death + hint panel", rosh: "Roshan + Aegis", tower: "Tower under attack", lowhp: "Low HP + silence", late: "Late game: buybacks", end: "Ancient hit + win" },
+    barDraft: "Draft test", barTurn: "Your turn: click a hero to pick it", barAuto: n => `(auto-pick in ${n} s)`, barPicks: "Heroes are being picked…", barDone: "Draft done",
+    playGame: "▶ Play the test match", barGame: "Test match", barOver: "Test match over (won). After a real match, your report shows up in the Report tab", lastReport: "Open my last report", close: "Close test mode",
+    picked: n => `Picked ${n} (test)` },
+};
+const REAL_BUSY = ["DOTA_GAMERULES_STATE_HERO_SELECTION", "DOTA_GAMERULES_STATE_STRATEGY_TIME", "DOTA_GAMERULES_STATE_PRE_GAME", "DOTA_GAMERULES_STATE_GAME_IN_PROGRESS"];
+let testOpen = false, turnKey = null, turnEnd = 0;   // your turn in the test draft: when the auto-pick happens
+const testPost = body => fetch("/test", { method: "POST", body: JSON.stringify(body) }).catch(() => {});
+const testPrefs = () => ({ pos: +store.get("tpos", "4"), side: store.get("tside", "radiant") === "dire" ? "dire" : "radiant", speed: +store.get("tspeed", "1"), screen: store.get("tscreen", "1") === "1" });
+const signed = s => (s < 0 ? "-" : "") + mmss(Math.abs(s));
+function renderTest() {
+  const t = TT[lang], T = last.test, p = testPrefs();
+  const realBusy = !T && !!last.gsi && REAL_BUSY.includes(last.gsi.state);
+  const tb = document.getElementById("testbtn");
+  tb.classList.toggle("on", testOpen || !!T); tb.title = t.title;
+  // the bar while a test runs
+  const bar = document.getElementById("testbar");
+  bar.hidden = !T;
+  if (T) {
+    let h = "<b>🧪</b>";
+    if (T.kind === "draft") {
+      const done = T.step >= 10;
+      if (T.yourTurn && T.autoIn != null && turnKey !== last.gsi.matchid) { turnKey = last.gsi.matchid; turnEnd = performance.now() + T.autoIn / (T.speed || 1) * 1000; }
+      h += `<span>${esc(t.barDraft)} · ${esc(T.yourTurn ? t.barTurn : done ? t.barDone : t.barPicks)}${T.yourTurn && T.autoIn != null ? ' <small id="tauto"></small>' : ""}</span>` + (done ? `<button class="tbtn on" data-ta="play">${esc(t.playGame)}</button>` : "");
+    } else if (T.kind === "game") {
+      h += `<span>${esc(t.barGame)} · <b class="tclock" id="tclock">${signed(T.clock)}</b> · ${esc(t.ch[T.chapter] || "")}</span><button class="tbtn" data-ta="pause">${T.paused ? "▶" : "⏸"}</button>`;
+    } else h += `<span>${esc(t.barOver)}</span><button class="tbtn on" data-ta="report">${esc(t.lastReport)}</button>`;
+    h += `<button class="tbtn" data-ta="stop">${esc(T.kind === "over" ? t.close : t.stop)}</button>`;
+    if (bar.dataset.h !== h) { bar.dataset.h = h; bar.innerHTML = h; }
+  }
+  // the panel (🧪 button)
+  const el = document.getElementById("testpanel");
+  el.hidden = !testOpen;
+  if (!testOpen) return;
+  const seg = (name, vals, cur, fmt) => `<div class="tseg">${vals.map(v => `<button data-${name}="${v}" class="${String(cur) === String(v) ? "on" : ""}">${esc(fmt(v))}</button>`).join("")}</div>`;
+  const dis = realBusy ? "disabled" : "";
+  let h = `<div class="thead"><b>🧪 ${esc(t.title)}</b><span>${esc(t.sub)}</span></div>
+    <div class="trw"><span>${esc(t.pos)}</span>${seg("tpos", [1, 2, 3, 4, 5], p.pos, v => v)}</div>
+    <div class="trw"><span>${esc(t.side)}</span>${seg("tside", ["radiant", "dire"], p.side, v => v === "radiant" ? "Radiant" : "Dire")}</div>
+    <div class="trw"><span>${esc(t.speed)}</span>${seg("tspeed", [1, 2, 5], p.speed, v => v + "×")}</div>`;
+  if (window.desktop) h += `<label class="tchk"><input type="checkbox" id="tscreen" ${p.screen ? "checked" : ""}> ${esc(t.screen)}</label>`;
+  h += `<button class="tbig" data-ta="draft" ${dis}>${esc(t.draft)}<small>${esc(t.draftSub)}</small></button>
+    <div class="label" style="margin:2px 0 0"><span>${esc(t.game)}</span></div>
+    <div class="tchs">${(last.testChapters || []).map(c => `<button data-at="${c.t}" ${dis}><b>${esc(t.ch[c.id] || c.id)}</b><small>${signed(c.t)}</small></button>`).join("")}</div>`;
+  if (realBusy) h += `<div class="note">${esc(t.busy)}</div>`;
+  if (T) h += `<button class="tbtn" data-ta="stop">${esc(t.stop)}</button>`;
+  if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; }
+}
+document.getElementById("testbtn").addEventListener("click", () => { testOpen = !testOpen; if (testOpen) document.getElementById("settings").hidden = true; renderTest(); });
+document.getElementById("gear").addEventListener("click", () => { if (testOpen) { testOpen = false; renderTest(); } });
+document.getElementById("testpanel").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b || b.disabled) return;
+  const d = b.dataset;
+  if (d.tpos) store.set("tpos", d.tpos);
+  if (d.tside) store.set("tside", d.tside);
+  if (d.tspeed) { store.set("tspeed", d.tspeed); if (last.test) testPost({ action: "speed", speed: +d.tspeed }); }
+  if (d.at !== undefined) { testPost({ action: "game", at: +d.at, ...testPrefs() }); testOpen = false; if (view !== "draft") setView("draft"); }
+  if (d.ta === "draft") { testPost({ action: "draft", ...testPrefs() }); testOpen = false; if (view !== "draft") setView("draft"); }
+  if (d.ta === "stop") testPost({ action: "stop" });
+  renderTest();
+});
+document.getElementById("testpanel").addEventListener("change", e => {
+  if (e.target.id !== "tscreen") return;
+  store.set("tscreen", e.target.checked ? "1" : "0");
+  if (last.test) testPost({ action: "screen", on: e.target.checked });
+});
+document.getElementById("testbar").addEventListener("click", e => {
+  const b = e.target.closest("button[data-ta]"); if (!b || !last.test) return;
+  const a = b.dataset.ta;
+  if (a === "stop") testPost({ action: "stop" });
+  if (a === "pause") testPost({ action: "pause" });
+  if (a === "play") testPost({ action: "game", at: -30, ...testPrefs(), pos: last.test.pos, side: last.test.side });
+  if (a === "report") { testPost({ action: "stop" }); setView("report"); }
+});
+// on your turn in the test draft, clicking a suggested hero picks it (only in the test: the real game is never touched)
+document.getElementById("list").addEventListener("click", e => {
+  if (!last.test || !last.test.yourTurn) return;
+  const c = e.target.closest(".card"); if (!c || !c.dataset.key) return;
+  testPost({ action: "pick", key: c.dataset.key });
+  showToast(TT[lang].picked(c.dataset.name));
+});
+es.addEventListener("message", renderTest);
+document.getElementById("lang").addEventListener("click", renderTest);
+setInterval(() => {
+  const el = document.getElementById("tclock"); if (el && last.game) el.textContent = signed(clockNow());
+  const ta = document.getElementById("tauto"); if (ta) ta.textContent = TT[lang].barAuto(Math.max(0, Math.ceil((turnEnd - performance.now()) / 1000)));
+}, 250);
+renderTest();
+</script>
+<style>
+  .testbar { flex:none; display:flex; align-items:center; gap:7px; padding:5px 8px 5px 10px; background:#14223a; border-bottom:1px solid #7fb3ff66; font-size:12px; color:#dbe8ff; }
+  .testbar > span { flex:1; min-width:0; } .testbar .tbtn { color:#dbe8ff; border-color:#7fb3ff66; white-space:nowrap; } .testbar .tbtn.on { color:#7fb3ff; border-color:#7fb3ff; }
+  .tclock { font-variant-numeric:tabular-nums; }
+  #testbtn.on { color:#7fb3ff; border-color:#7fb3ff; }
+  .testp .thead { display:flex; flex-direction:column; gap:1px; } .testp .thead b { color:var(--text); font-size:13px; }
+  .testp .trw { display:flex; align-items:center; gap:8px; } .testp .trw > span { width:64px; flex:none; }
+  .tseg { display:flex; gap:3px; flex:1; } .tseg button { flex:1; background:var(--panel2); border:1px solid var(--line); border-radius:6px; padding:3px 0; font-size:11.5px; color:var(--muted); }
+  .tseg button.on { color:var(--accent); border-color:var(--accent); background:#d5645f1a; }
+  .tchk { display:flex; gap:6px; align-items:center; } .tchk input { accent-color:var(--accent); margin:0; }
+  .tbig { background:#d5645f1a; border:1px solid var(--accent); border-radius:9px; padding:7px 10px; color:var(--text); font-weight:700; text-align:left; display:flex; flex-direction:column; gap:1px; }
+  .tbig small { font-weight:400; color:var(--muted); font-size:11px; }
+  .tchs { display:grid; grid-template-columns:repeat(2, 1fr); gap:4px; }
+  .tchs button { background:var(--panel2); border:1px solid var(--line); border-radius:7px; padding:4px 7px; text-align:left; display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:11.5px; color:var(--text); }
+  .tchs button b { font-weight:600; } .tchs button small { color:var(--muted); font-variant-numeric:tabular-nums; }
+  .tchs button:hover:not(:disabled), .tbig:hover:not(:disabled) { border-color:var(--accent); }
+  .testp button:disabled { opacity:.45; cursor:default; }
 </style>
 </body>
 </html>

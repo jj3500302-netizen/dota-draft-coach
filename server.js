@@ -19,6 +19,7 @@ const updater = require("./updater");
 const live = require("./live");
 const crowd = require("./crowd");
 const K = require("./constants");
+const TM = require("./testmode");
 const { DATA } = require("./paths");
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(path.join(DATA, f), "utf8")); } catch { return d; } };
 const writeJson = (f, v) => { try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(path.join(DATA, f), JSON.stringify(v)); } catch {} };
@@ -44,12 +45,18 @@ let uiPos = null;        // position chosen in the app or with a hotkey (this ma
 // enemy glyph / buyback: Dota sends nothing about the enemy, so the player starts these with a click or hotkey
 const noEnemyCd = () => ({ glyph: null, bb: [null, null, null, null, null] });
 let enemyCd = noEnemyCd();   // game clock when used
+let test = null;         // test mode (a pretend draft or match), see testmode.js
 let adviceCache = null;  // draft advice only changes when the draft or the stats change
 let lastGameCast = 0;
 let current = null;      // last confirmed draft
 let pending = null;      // candidate draft waiting for a second identical read
 let roles = noRoles();   // role labels seen under each slot this match (1-5)
 const clients = new Set();
+// everything that belongs to one match: cleared when a new match (or a test) starts
+function resetMatch() {
+  current = null; adviceCache = null; pending = null; roles = noRoles(); game = null; history = []; bench = null;
+  manual = { rosh: null, torm: null, aegisTeam: null }; uiPos = null; enemyCd = noEnemyCd();
+}
 
 const summary = (d) => JSON.stringify([d.radiant, d.dire].map((t) => t.map((s) => (s.state === "picked" ? s.key : "-"))));
 
@@ -87,7 +94,7 @@ function payload() {
       foeSide: foe, foeHeroes: current && foe ? current[foe].map((sl) => (sl.state === "picked" ? { key: sl.key, name: sl.hero } : null)) : null,
       alerts: liveTrack.alerts().map((a) => (a.v && a.v.item ? { ...a, v: { ...a.v, name: itemName(a.v.item) } } : a)), hints: hints(), goals: liveTrack.evalGoals(goals, liveTrack.current(), false), dead: liveTrack.dead(), inBase: liveTrack.inBase() };
   }
-  return JSON.stringify({ gsi, draft: current, roles, advice: live ? null : advice, game: live, timings, manual, enemyCd, myPos: myPos(), prefs, goals, me: insights.state(), data: updater.state(), capturing: ALWAYS || !!FILE || DRAFT_STATES.has(gsi.state) });
+  return JSON.stringify({ gsi, draft: current, roles, advice: live ? null : advice, game: live, timings, manual, enemyCd, myPos: myPos(), prefs, goals, me: insights.state(), data: updater.state(), capturing: ALWAYS || !!FILE || DRAFT_STATES.has(gsi.state), test: testInfo(), testChapters: TM.CHAPTERS });
 }
 
 // our position: chosen in the app / by hotkey, else read from the ranked role label under our slot
@@ -167,8 +174,9 @@ async function loadBench(heroId) {
 // A few pictures of Dota's top bar during a match (all heroes alive at 1:00, and just after you get a kill),
 // kept on this PC only (data/topbar, newest 30). They are for building automatic enemy-buyback detection.
 let snaps = { match: null, n: 0, kills: 0, alive: false };
+let buildAsked = null;
 function topbarSnap(reason) {
-  if (FILE || ALWAYS || snaps.n >= 5 || !game) return;
+  if (test || FILE || ALWAYS || snaps.n >= 5 || !game) return;
   snaps.n++;
   const id = gsi.matchid, clock = Math.round(game.clock);
   setTimeout(async () => {
@@ -200,17 +208,164 @@ function readGame(data) {
   snaps.kills = game.k;
   const t = Math.floor(game.clock / 30) * 30;
   if (game.clock > 0 && (!history.length || history[history.length - 1].t < t)) history.push({ t, gpm: game.gpm, xpm: game.xpm, lh: game.lh });
-  if (game.heroId) { insights.baseline(game.heroId); crowd.heroBuild(game.heroId).then((b) => { if (b) broadcast(); }); }
+  if (game.heroId) insights.baseline(game.heroId);
+  if (game.heroId && buildAsked !== game.heroId) { buildAsked = game.heroId; crowd.heroBuild(game.heroId).then((b) => { if (b) broadcast(); }); }   // once per hero
   if (game.heroId && (!bench || bench.heroId !== game.heroId)) {
     bench = { heroId: game.heroId };   // placeholder so we only ask once
     loadBench(game.heroId).then((b) => { bench = b; broadcast(); }).catch((e) => console.error("benchmarks:", e.message));
   }
 }
 
+// one update from Dota (or from test mode, which pretends to be Dota): fromTest skips the report and the saving;
+// quiet = no push to the page (test mode fast-forwarding)
+function onGsi(data, fromTest = false, quiet = false) {
+  const state = data.map?.game_state ?? null;
+  const team = data.player?.team_name ?? gsi.team;
+  const teamSlot = data.player?.team_slot ?? gsi.teamSlot;
+  const matchid = data.map?.matchid ?? null;
+  if (matchid && matchid !== gsi.matchid) resetMatch();   // new game
+  if (state !== gsi.state && !quiet) console.log(`GSI: ${state ?? "menu"}${fromTest ? " (test)" : ""}`);
+  const changed = state !== gsi.state || team !== gsi.team || teamSlot !== gsi.teamSlot || matchid !== gsi.matchid;
+  gsi = { state, team, teamSlot, matchid };
+  if (data.player && data.player.accountid) insights.setMe(data.player.accountid);
+  // match over: build the report once OpenDota has it
+  const ended = state === "DOTA_GAMERULES_STATE_POST_GAME" || (!state && GAME_STATES.has(gsi.state));
+  if (ended && (matchid || gsi.matchid)) { liveTrack.finish(data.map && data.map.win_team); if (!fromTest) insights.queueReport(matchid || gsi.matchid); }
+  const live = GAME_STATES.has(state);
+  if (live) { readGame(data); liveTrack.feed(data, { team: gsi.team, pos: myPos(), goals: goals.length ? goals : null, test: fromTest }); }
+  else if (!state) game = null;
+  if (quiet) return;
+  // in a match, push the live numbers at most once a second (a test pushes every step: it can run faster)
+  if (changed || fromTest || (live && Date.now() - lastGameCast > 950)) { lastGameCast = Date.now(); broadcast(); }
+}
+
+// ---------- test mode: a pretend draft and match (testmode.js) that go through the same code as Dota's updates ----------
+let testRun = 0;
+const testWatch = [];
+function testInfo() {
+  if (!test) return null;
+  const c = test.clock, inGame = test.kind !== "draft", myTurn = test.kind === "draft" && test.step === TM.MY_TURN;
+  return {
+    kind: test.kind, side: test.plan.side, pos: test.plan.pos, speed: test.speed, paused: test.paused, screen: test.screen, clock: c,
+    chapters: TM.CHAPTERS, chapter: inGame ? TM.chapterAt(c) : "draft", step: test.step, yourTurn: myTurn,
+    autoIn: myTurn && test.turnAt != null ? Math.max(0, TM.AUTO_PICK - (test.dt - test.turnAt)) : null,
+    score: inGame ? TM.score(c, test.plan) : null, top: inGame ? TM.topbar(c, test.plan) : null,
+  };
+}
+function testNotify() { const i = testInfo(); for (const f of testWatch) { try { f(i); } catch {} } }
+function testTimer(fn) { clearInterval(test.timer); test.timer = setInterval(fn, Math.round(1000 / test.speed)); }
+function testOpts(d) {
+  return {
+    pos: [1, 2, 3, 4, 5].includes(+d.pos) ? +d.pos : test ? test.plan.pos : 4,
+    side: d.side === "dire" || d.side === "radiant" ? d.side : test ? test.plan.side : "radiant",
+    speed: [1, 2, 5].includes(+d.speed) ? +d.speed : test ? test.speed : 1,
+    screen: d.screen !== undefined ? !!d.screen : test ? test.screen : true,
+  };
+}
+// the hero the app would suggest for our slot at our turn (used when the player lets the test pick)
+function testSuggest(plan) {
+  const d = TM.draft(plan, TM.MY_TURN), ids = (side) => d[side].filter((s) => s.state === "picked").map((s) => s.id);
+  const r = advisor.advise({ allies: ids(plan.side), enemies: ids(plan.foe), pos: plan.pos, pool: insights.getPool(), weights: prefs.weights }, 3);
+  return r.recommend[0] ? r.recommend[0].key : TM.LINEUP.ally[plan.pos];
+}
+function testStop() {
+  if (!test) return;
+  clearInterval(test.timer); clearTimeout(test.timer);
+  test = null;
+  gsi = { state: null, team: null, teamSlot: null, matchid: null };
+  resetMatch(); live.reset();
+  console.log("Test mode: off");
+  broadcast(); testNotify();
+}
+function testDraft(d) {
+  const o = testOpts(d);
+  if (test) clearInterval(test.timer);
+  const plan = TM.setup(o.pos, o.side);
+  plan.match = TM.MATCH + "-" + ++testRun;
+  test = { kind: "draft", plan, clock: -90, step: 0, dt: 0, nextAt: 2, turnAt: null, speed: o.speed, paused: false, screen: o.screen, timer: null };
+  resetMatch(); live.reset();
+  gsi = { state: "DOTA_GAMERULES_STATE_HERO_SELECTION", team: plan.side, teamSlot: TM.ME, matchid: plan.match };
+  roles = plan.roles; current = TM.draft(plan, 0);
+  console.log(`Test mode: draft (${plan.side}, position ${plan.pos})`);
+  testTimer(draftTick);
+  broadcast(); testNotify();
+}
+function draftNext() {
+  test.step++; test.nextAt = test.dt + 3;
+  current = TM.draft(test.plan, test.step); adviceCache = null;
+  if (test.step >= TM.ORDER.length) { gsi = { ...gsi, state: "DOTA_GAMERULES_STATE_STRATEGY_TIME" }; clearInterval(test.timer); test.timer = null; }
+  broadcast();
+}
+function draftTick() {
+  if (!test || test.kind !== "draft" || test.paused || test.step >= TM.ORDER.length) return;
+  test.dt++;
+  if (test.step === TM.MY_TURN) {
+    // tell the page once; it counts down by itself (a push every second would redraw the list under the mouse)
+    if (test.turnAt == null) { test.turnAt = test.dt; broadcast(); }
+    if (test.dt - test.turnAt >= TM.AUTO_PICK) testPick(testSuggest(test.plan));
+    return;
+  }
+  if (test.dt >= test.nextAt) draftNext();
+}
+function testPick(key) {
+  if (!advisor.byKey.get(key) || TM.taken(test.plan, test.step).has(key)) return;
+  TM.choose(test.plan, key);
+  draftNext();
+}
+function testGame(d) {
+  const o = testOpts(d);
+  // keep the hero from the draft test (or the last test match) while the position stays the same
+  const keep = test && test.plan && test.plan.mine && test.plan.pos === o.pos ? test.plan : null;
+  let plan = keep && keep.side === o.side ? keep : null;
+  if (!plan) plan = TM.setup(o.pos, o.side, keep ? keep.mine : null);
+  if (!plan.mine) TM.choose(plan, testSuggest(plan));
+  plan.match = TM.MATCH + "-" + ++testRun;
+  const at = Number.isFinite(+d.at) && d.at !== null ? Math.max(-90, Math.min(TM.END - 1, Math.round(+d.at))) : -30;
+  if (test) { clearInterval(test.timer); clearTimeout(test.timer); }
+  test = { kind: "game", plan, clock: at, step: TM.ORDER.length, speed: o.speed, paused: false, screen: o.screen, timer: null };
+  resetMatch(); live.reset();
+  gsi = { state: null, team: plan.side, teamSlot: TM.ME, matchid: plan.match };
+  roles = plan.roles; current = TM.draft(plan, TM.ORDER.length);
+  // fast-forward from before the horn to `at`, one second at a time around the death and Roshan so they register
+  for (let c = -90; c < at; c += (c >= 410 && c <= 460) || (c >= 695 && c <= 705) ? 1 : 5) onGsi(TM.state(c, plan), true, true);
+  onGsi(TM.state(at, plan), true);
+  console.log(`Test mode: match at ${at}s (${plan.side}, position ${plan.pos}, ${plan.mine})`);
+  testTimer(gameTick);
+  testNotify();
+}
+function gameTick() {
+  if (!test || test.kind !== "game" || test.paused) return;
+  const c = ++test.clock;
+  if (c >= TM.END) {
+    onGsi(TM.state(c, test.plan, { end: true }), true);
+    clearInterval(test.timer);
+    test.kind = "over";
+    test.timer = setTimeout(testStop, 180e3);   // back to normal after 3 minutes if left open
+    broadcast(); testNotify();
+    return;
+  }
+  for (const q of TM.cues(test.plan)) if (q.t === c) live.addAlert(q.id, q.alert, c);
+  onGsi(TM.state(c, test.plan), true);
+}
+function testAction(d) {
+  const real = !test && (DRAFT_STATES.has(gsi.state) || GAME_STATES.has(gsi.state));
+  if (d.action === "stop") return testStop();
+  if (d.action === "draft" || d.action === "game") { if (real) return; return d.action === "draft" ? testDraft(d) : testGame(d); }
+  if (!test) return;
+  if (d.action === "pick" && test.kind === "draft" && test.step === TM.MY_TURN) return testPick(String(d.key || ""));
+  if (d.action === "speed") { test.speed = testOpts(d).speed; if (test.timer && test.kind !== "over") testTimer(test.kind === "draft" ? draftTick : gameTick); return broadcast(); }
+  if (d.action === "pause" && test.kind !== "over") {
+    test.paused = !test.paused;
+    if (test.kind === "game") onGsi(TM.state(test.clock, test.plan, { paused: test.paused }), true); else broadcast();
+    return;
+  }
+  if (d.action === "screen") { test.screen = !!d.on; broadcast(); testNotify(); }
+}
+
 let busy = false;
 async function tick() {
   const active = ALWAYS || FILE || DRAFT_STATES.has(gsi.state);
-  if (!active || busy) return;
+  if (!active || busy || test) return;   // a test draft is not on the screen
   busy = true;
   try {
     const img = FILE ? fs.readFileSync(FILE) : await captureTopStrip();
@@ -265,25 +420,16 @@ const server = http.createServer((req, res) => {
           for (const k of ["rosh", "torm"]) if (k in data) manual[k] = typeof data[k] === "number" ? data[k] : null;
           return broadcast();
         }
+        if (req.url === "/test") return testAction(data);
         if (data?.auth?.token !== TOKEN) return;
-        const state = data.map?.game_state ?? null;
-        const team = data.player?.team_name ?? gsi.team;
-        const teamSlot = data.player?.team_slot ?? gsi.teamSlot;
-        const matchid = data.map?.matchid ?? null;
-        if (matchid && matchid !== gsi.matchid) { current = null; adviceCache = null; pending = null; roles = noRoles(); game = null; history = []; bench = null; manual = { rosh: null, torm: null, aegisTeam: null }; uiPos = null; enemyCd = noEnemyCd(); } // new game
-        if (state !== gsi.state) console.log(`GSI: ${state ?? "menu"}`);
-        const changed = state !== gsi.state || team !== gsi.team || teamSlot !== gsi.teamSlot || matchid !== gsi.matchid;
-        gsi = { state, team, teamSlot, matchid };
-        if (data.player && data.player.accountid) insights.setMe(data.player.accountid);
-        // match over: build the report once OpenDota has it
-        const ended = state === "DOTA_GAMERULES_STATE_POST_GAME" || (!state && GAME_STATES.has(gsi.state));
-        if (ended && (matchid || gsi.matchid)) { liveTrack.finish(data.map && data.map.win_team); insights.queueReport(matchid || gsi.matchid); }
-        const live = GAME_STATES.has(state);
-        if (live) { readGame(data); liveTrack.feed(data, { team: gsi.team, pos: myPos(), goals: goals.length ? goals : null }); }
-        else if (!state) game = null;
-        // in a match, push the live numbers at most once a second
-        if (changed || (live && Date.now() - lastGameCast > 950)) { lastGameCast = Date.now(); broadcast(); }
-      } catch {}
+        if (test) {
+          // while testing, Dota's menu updates are ignored; a real draft or match ends the test and takes over
+          const st = data.map && data.map.game_state;
+          if (!(st && (DRAFT_STATES.has(st) || GAME_STATES.has(st)))) return;
+          testStop();
+        }
+        onGsi(data);
+      } catch (e) { if (test) console.error("test:", e.message); }
     });
     return;
   }
@@ -304,7 +450,8 @@ const server = http.createServer((req, res) => {
     }
   }
   res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-  fs.createReadStream(path.join(__dirname, "public", req.url === "/hud" ? "hud.html" : req.url === "/timers" ? "timers.html" : "index.html")).pipe(res);
+  const page = { "/hud": "hud.html", "/timers": "timers.html", "/testscreen": "testscreen.html" }[req.url] || "index.html";
+  fs.createReadStream(path.join(__dirname, "public", page)).pipe(res);
 });
 
 // data for the report and players pages
@@ -366,4 +513,5 @@ const ready = new Promise((resolve) => {
   });
 });
 
-module.exports = { ready, PORT };
+// the desktop app shows the test screen (a pretend game behind the in-game windows) while a test match runs
+module.exports = { ready, PORT, onTest: (f) => testWatch.push(f), stopTest: () => testStop() };

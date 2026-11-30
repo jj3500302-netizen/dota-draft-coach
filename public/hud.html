@@ -6,6 +6,7 @@
 <style>
   * { box-sizing:border-box; }
   html, body { margin:0; background:transparent; overflow:hidden; user-select:none; }
+  [hidden] { display:none !important; }   /* .hint sets display:flex, which would otherwise show an empty box */
   body { font:11px/1.2 "Segoe UI", "Leelawadee UI", system-ui, sans-serif; color:#f4eaec; padding:4px; display:flex; flex-direction:column; align-items:flex-start; gap:4px; }
   .strip { display:flex; align-items:center; gap:9px; height:22px; padding:0 4px 0 2px; border-radius:6px; background:rgba(5,5,15,.55); border:1px solid rgba(213,100,95,.35); white-space:nowrap; transition:border-color .3s, box-shadow .3s; }
   .strip.nudge { border-color:#7fb3ff; box-shadow:0 0 10px rgba(127,179,255,.7); }
@@ -14,6 +15,8 @@
   .s b { font-variant-numeric:tabular-nums; font-size:11.5px; }
   .s em { font-style:normal; font-size:9.5px; margin-left:2px; font-variant-numeric:tabular-nums; } .s em.up { color:#58c26a; } .s em.down { color:#e6a15c; }
   .badge { font-size:9.5px; font-weight:700; color:#e6a15c; border:1px solid rgba(230,161,92,.6); border-radius:4px; padding:0 3px; }
+  .badge.test { color:#7fb3ff; border-color:rgba(127,179,255,.7); }
+  .pop.test { border-color:rgba(127,179,255,.8); background:rgba(20,28,46,.8); }
   .more { background:none; border:0; color:#a98c98; font-size:11px; padding:0 2px; cursor:pointer; }
   .more:hover, .more.on { color:#f4eaec; }
   .pops { display:flex; flex-direction:column; gap:3px; }
@@ -45,6 +48,7 @@
 <body>
 <div class="strip" id="strip">
   <span class="grip">⋮⋮</span>
+  <span class="badge test" id="testBadge" hidden>TEST</span>
   <span class="s"><u>GPM</u><b id="gpm">0</b><em id="gpmd"></em></span>
   <span class="s"><u>XPM</u><b id="xpm">0</b><em id="xpmd"></em></span>
   <span class="s"><u>LH</u><b id="lh">0</b></span>
@@ -66,6 +70,7 @@ const L = {
     neutral: v => "ใส่ " + (v.name || v.item) + " ในช่อง neutral", unrel: v => "ทอง unreliable " + v.gold + " — ใช้ก่อนตาย", lowhp: v => "เลือดเหลือ " + v.pct + "%!",
     silence: v => "โดน silence — กด " + (v.name || v.item), disarm: v => "โดน disarm — กด " + (v.name || v.item),
     building: v => bld(v, "th") + " โดนตี (" + v.pct + "%)", throne: () => "Ancient ของเราโดนตี!", skill: v => "เลเวล " + v.lvl + ": อัป " + v.name + " (" + v.pct + "%)",
+    testBb: v => "ทดสอบ: " + v.who + " ซื้อ buyback — คลิกช่องของเขาในแถวจับเวลา หรือกด Ctrl+Alt+F" + v.n,
     lane: { top: "เลนบน", mid: "เลนกลาง", bot: "เลนล่าง", base: "ฐาน" }, melee: "ค่ายทหาร (melee)", range: "ค่ายทหาร (ranged)",
     nextT: "ไอเทมถัดไป", nextOf: n => "จาก " + n + " เกมบนฮีโร่นี้", next: p => p + "% ซื้อต่อ", rank: t => "แรงค์คุณ ~" + t, pro: t => "โปร ~" + t,
     ctrT: "ไอเทมแก้ทาง", skillT: "สกิลที่คนส่วนใหญ่อัป", lv: "Lv", talent: "ทาเลนต์", noData: "กำลังโหลดบิลด์ของฮีโร่นี้…" },
@@ -77,6 +82,7 @@ const L = {
     neutral: v => "Put " + (v.name || v.item) + " in your neutral slot", unrel: v => v.gold + " unreliable gold — spend it before you die", lowhp: v => "Low HP: " + v.pct + "%!",
     silence: v => "Silenced — use " + (v.name || v.item), disarm: v => "Disarmed — use " + (v.name || v.item),
     building: v => bld(v, "en") + " under attack (" + v.pct + "%)", throne: () => "Your Ancient is under attack!", skill: v => "Level " + v.lvl + ": take " + v.name + " (" + v.pct + "%)",
+    testBb: v => "Test: " + v.who + " bought back — click their slot in the timer row or press Ctrl+Alt+F" + v.n,
     lane: { top: "Top", mid: "Mid", bot: "Bottom", base: "Base" }, melee: "melee barracks", range: "ranged barracks",
     nextT: "Next items", nextOf: n => "from " + n + " games on this hero", next: p => p + "% buy it next", rank: t => "your rank ~" + t, pro: t => "pros ~" + t,
     ctrT: "Counter items", skillT: "Most taken skills", lv: "Lv", talent: "Talent", noData: "Loading this hero's builds…" },
@@ -97,7 +103,8 @@ function bld(v, lang) {
 }
 let last = {}, clockBase = 0, clockAt = 0, clockSeen = null, live = null, matchSeen = null, hintOn = false;
 const alerted = new Set();
-const clockNow = () => clockBase + (last.game.paused ? 0 : Math.min(3, (performance.now() - clockAt) / 1000));
+const rate = () => (last.test && last.test.speed) || 1;   // a test match can run faster than real time
+const clockNow = () => clockBase + (last.game.paused ? 0 : Math.min(3, (performance.now() - clockAt) / 1000 * rate()));
 
 function upcoming(c) {
   const tm = last.timings, out = [], muted = new Set(ls("muted", "").split(","));
@@ -158,7 +165,7 @@ function tick() {
   if (key !== popKey) {   // rebuild only when the set changes, so the fade-in does not replay every tick
     popKey = key;
     pops.innerHTML = items.map(x => {
-      if (x.a) { const a = x.a, txt = t[a.k] ? t[a.k](a.v || {}) : a.k; return '<div class="pop ' + (a.urgent ? "urgent" : a.k === "skill" ? "skill" : "remind") + '">' + iconHtml(a.icon) + "<span>" + esc(txt) + "</span></div>"; }
+      if (x.a) { const a = x.a, txt = t[a.k] ? t[a.k](a.v || {}) : a.k; return '<div class="pop ' + (a.urgent ? "urgent" : a.k === "skill" ? "skill" : a.k === "testBb" ? "test" : "remind") + '">' + iconHtml(a.icon) + "<span>" + esc(txt) + "</span></div>"; }
       const o = x.o;
       return '<div class="pop">' + (ICON[o.id] ? '<img src="/items/' + ICON[o.id] + '.png" alt="">' : "<i>" + (EMOJI[o.id] || "•") + "</i>") + "<span>" + esc((typeof t[o.id] === "function" ? t[o.id](o) : t[o.id]) + (o.team ? t[o.team] : "")) + "</span><b></b></div>";
     }).join("");
@@ -207,6 +214,7 @@ function onData() {
   const g = last.game, isLive = !!g;
   if (isLive !== live) { live = isLive; if (window.desktop && window.desktop.hudLive) window.desktop.hudLive(isLive); }
   if (!g) { renderHint(); return; }
+  document.getElementById("testBadge").hidden = !last.test;
   if (last.gsi.matchid !== matchSeen) { matchSeen = last.gsi.matchid; alerted.clear(); }
   if (g.clock !== clockSeen) { clockSeen = g.clock; clockBase = g.clock; clockAt = performance.now(); }
   document.getElementById("gpm").textContent = g.gpm;
