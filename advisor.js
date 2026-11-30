@@ -153,4 +153,15 @@ function advise({ allies = [], enemies = [], unavailable = [], pos = 0, pool = n
   };
 }
 
-module.exports = { advise, build, stats, byId, byKey, heroes };
+// for every picked hero on a team: advantage against each enemy, synergy with each teammate
+function lineup(allies = [], enemies = []) {
+  const s = stats();
+  const h = (id) => byId.get(id) || { key: null, name: "?" };
+  return allies.map((a) => ({
+    id: a, key: h(a).key, name: h(a).name,
+    vs: enemies.map((e) => ({ key: h(e).key, name: h(e).name, v: s.vs[a * N + e] })).sort((x, y) => y.v - x.v),
+    syn: allies.filter((b) => b !== a).map((b) => ({ key: h(b).key, name: h(b).name, v: s.syn[a * N + b] })).sort((x, y) => y.v - x.v),
+  }));
+}
+
+module.exports = { advise, lineup, build, stats, byId, byKey, heroes };

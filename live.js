@@ -18,6 +18,7 @@ const SAVE_ITEMS = ["black_king_bar", "blink", "overwhelming_blink", "swift_blin
 // items that remove a silence / disarm from yourself (basic dispel or debuff immunity)
 const DISPEL = ["manta", "black_king_bar", "lotus_orb", "satanic", "cyclone", "wind_waker", "guardian_greaves", "disperser"];
 const WARDS = ["ward_observer", "ward_sentry", "ward_dispenser"];
+const ROSH_ITEMS = ["aegis", "cheese", "refresher_shard", "roshans_banner"];   // only Roshan drops these
 
 let NEUTRAL = null;   // item key -> neutral tier (from OpenDota constants)
 function loadNeutral() {
@@ -227,6 +228,15 @@ function feed(data, ctx = {}) {
       onEvent("aegis", { t: clock, team });
     }
     if (ev.event_type === "aegis_denied") { rec.events.push({ t: clock, e: "aegisDenied" }); onEvent("aegisDenied", { t: clock }); }
+  }
+
+  // backup for Roshan: items that only Roshan drops just appeared on you (works even if Dota sends no events)
+  if (prev) {
+    const had = new Set([...prev.inv.map((i) => i.key), ...prev.stash]);
+    const got = [...s.inv.map((i) => i.key), ...s.stash].filter((k) => ROSH_ITEMS.includes(k) && !had.has(k));
+    const recent = rec.events.some((e) => e.e === "rosh" && t - e.t < 470);
+    if (got.length && !recent) { rec.events.push({ t: Math.round(t), e: "rosh", team: rec.team, from: got[0] }); onEvent("rosh", { t: Math.round(t), team: rec.team, from: got[0] }); }
+    if (got.includes("aegis")) onEvent("aegis", { t: Math.round(t), team: rec.team });
   }
 
   // level up: the server adds the skill to take (it knows the builds)

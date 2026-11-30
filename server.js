@@ -66,6 +66,9 @@ function payload() {
       advice.radiant[pos] = advisor.advise({ allies: R, enemies: D, pos, pool, weights });
       advice.dire[pos] = advisor.advise({ allies: D, enemies: R, pos, pool, weights });
     }
+    advice.lineup = { radiant: advisor.lineup(R, D), dire: advisor.lineup(D, R) };
+    const picked = (side) => current[side].filter((sl) => sl.state === "picked").map((sl) => ({ key: sl.key, name: sl.hero }));
+    advice.items = { radiant: counterItems(picked("dire"), []), dire: counterItems(picked("radiant"), []) };
     for (const [side, al, en] of [["radiant", R, D], ["dire", D, R]]) {
       current[side].forEach((sl, i) => {
         const p = roles[side][i];
@@ -116,7 +119,12 @@ function hints() {
   };
 }
 live.onEvent((e, v) => {
-  if (e === "rosh") { manual.rosh = v.t; manual.auto = true; broadcast(); }
+  if (e === "rosh") {
+    if (manual.rosh != null && Math.abs(manual.rosh - v.t) < 60) return;   // same kill, already known
+    manual.rosh = v.t; manual.auto = true;
+    live.addAlert("rosh" + v.t, { k: "roshDown", v: { ally: v.team ? v.team === gsi.team : null }, icon: "roshans_banner", ttl: 8 }, v.t);
+    broadcast();
+  }
   if (e === "aegis") { manual.aegisTeam = v.team ? (v.team === gsi.team ? "ally" : "enemy") : null; if (manual.rosh == null) manual.rosh = v.t; broadcast(); }
   if (e === "aegisDenied") { manual.aegisTeam = null; broadcast(); }
   if (e === "level" && game) {
@@ -156,6 +164,25 @@ async function loadBench(heroId) {
   return out;
 }
 
+// A few pictures of Dota's top bar during a match (all heroes alive at 1:00, and just after you get a kill),
+// kept on this PC only (data/topbar, newest 30). They are for building automatic enemy-buyback detection.
+let snaps = { match: null, n: 0, kills: 0, alive: false };
+function topbarSnap(reason) {
+  if (FILE || ALWAYS || snaps.n >= 5 || !game) return;
+  snaps.n++;
+  const id = gsi.matchid, clock = Math.round(game.clock);
+  setTimeout(async () => {
+    try {
+      const img = await captureTopStrip();
+      const dir = path.join(DATA, "topbar");
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, `${id}-${clock}-${reason}.png`), img);
+      const old = fs.readdirSync(dir).filter((f) => f.endsWith(".png")).map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.t - a.t).slice(30);
+      for (const o of old) fs.unlinkSync(path.join(dir, o.f));
+    } catch {}
+  }, reason === "kill" ? 2000 : 0);
+}
+
 function readGame(data) {
   const p = data.player || {}, h = data.hero || {}, m = data.map || {};
   const owned = Object.entries(data.items || {}).filter(([slot, it]) => !slot.startsWith("neutral") && it && it.name && it.name !== "empty").map(([, it]) => it.name);
@@ -167,6 +194,10 @@ function readGame(data) {
     lh: p.last_hits || 0, dn: p.denies || 0, k: p.kills || 0, d: p.deaths || 0, a: p.assists || 0,
     owned, hasItems: !!data.items,
   };
+  if (snaps.match !== gsi.matchid) snaps = { match: gsi.matchid, n: 0, kills: game.k, alive: false };
+  if (!snaps.alive && game.clock >= 60 && game.clock < 120) { snaps.alive = true; topbarSnap("alive"); }
+  if (game.k > snaps.kills) topbarSnap("kill");
+  snaps.kills = game.k;
   const t = Math.floor(game.clock / 30) * 30;
   if (game.clock > 0 && (!history.length || history[history.length - 1].t < t)) history.push({ t, gpm: game.gpm, xpm: game.xpm, lh: game.lh });
   if (game.heroId) { insights.baseline(game.heroId); crowd.heroBuild(game.heroId).then((b) => { if (b) broadcast(); }); }

@@ -54,7 +54,8 @@
       "!data/crowd-state.json",
       "!data/herobuild-*.json",
       "!data/prefs.json",
-      "!data/goals.json"
+      "!data/goals.json",
+      "!data/topbar{,/**}"
     ],
     "win": {
       "target": [

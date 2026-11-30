@@ -109,6 +109,9 @@
   .ech img { width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:4px; } .ech span { height:20px; display:grid; place-items:center; }
   .ech b { font-size:11px; font-variant-numeric:tabular-nums; } .ech.on { border-color:var(--bad); } .ech.on b { color:var(--bad); }
   .ech.gl { justify-content:center; font-size:15px; }
+  .card.done { cursor:default; } .card.done .pic { grid-row:auto; }
+  .trow { display:grid; grid-template-columns:56px auto 1fr; gap:8px; align-items:center; background:var(--panel); border:1px solid var(--line); border-radius:9px; padding:5px 7px; }
+  .trow img { width:56px; aspect-ratio:16/9; object-fit:cover; border-radius:4px; } .trow b { font-size:12.5px; white-space:nowrap; }
   .mainr { font-size:11.5px; color:var(--accent); font-weight:600; margin-top:1px; }
   .more { align-self:center; }
   .prow { background:var(--panel); border:1px solid var(--line); border-radius:9px; padding:7px 8px; display:flex; flex-direction:column; gap:5px; margin-top:6px; }
@@ -316,6 +319,8 @@ const T = {
     prio: { counter: "ชนะทางศัตรู", synergy: "เข้ากับเพื่อน", winrate: "winrate แพตช์นี้", pos: "ตรงตำแหน่ง", pool: "ฮีโร่ที่คุณเล่น" },
     hotkeysT: "ปุ่มลัด: Ctrl+Alt+1–5 เปลี่ยนตำแหน่ง · Ctrl+Alt+0 อ่านจากจอ · Ctrl+Alt+I คำแนะนำไอเทม · Ctrl+Alt+G ศัตรูใช้ Glyph · Ctrl+Alt+F1–F5 ศัตรูคนที่ 1–5 (ซ้ายไปขวา) ซื้อ buyback",
     posSet: p => `ตำแหน่ง: ${p}`, goalsT: "เป้าหมายเกมนี้",
+    doneT: "เลือกแล้ว — สรุปการเจอกับฝั่งตรงข้าม", evenT: "ไม่มีตัวที่ได้เปรียบหรือเสียเปรียบชัด ๆ", teamT: "ทีมเรา: ชนะทาง / แพ้ทางใครมากสุด",
+    planT: "ไอเทมที่ควรวางแผนซื้อ", doneNote: "ดราฟเสร็จแล้ว เลยหยุดแนะนำฮีโร่ — คำแนะนำไอเทมจะอัปเดตต่อในเกม",
   },
   en: {
     pin: "📌 Always on top", opacity: "Opacity", copyTip: "Click to copy the hero name",
@@ -360,6 +365,8 @@ const T = {
     prio: { counter: "Counters", synergy: "Synergy", winrate: "Patch winrate", pos: "Position fit", pool: "Your heroes" },
     hotkeysT: "Hotkeys: Ctrl+Alt+1–5 set your position · Ctrl+Alt+0 read it from the screen · Ctrl+Alt+I item hints · Ctrl+Alt+G enemy used Glyph · Ctrl+Alt+F1–F5 enemy 1–5 (left to right) bought back",
     posSet: p => `Position: ${p}`, goalsT: "Goals this game",
+    doneT: "Picked — how you match up against them", evenT: "No clear good or bad matchups", teamT: "Your team: best and worst matchup",
+    planT: "Items to plan for", doneNote: "The draft is done, so hero suggestions stop here — item advice continues in game",
   },
 };
 const store = { get: (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
@@ -377,6 +384,27 @@ function chip(r) {
   const [cls, text] = r.t === "counter" ? ["c", t.counter(r.hero, pct(r.v))] : r.t === "synergy" ? ["s", t.synergy(r.hero, pct(r.v))]
     : r.t === "need" ? ["n", t.need(t.role[r.role] || r.role)] : r.t === "weak" ? ["w", t.weak(r.hero, pct(r.v))] : r.t === "me" ? ["m", t.mine(r.g, r.w)] : r.t === "never" ? ["w", t.never] : r.t === "few" ? ["w", t.few(r.n)] : ["w", t.cores(r.n)];
   return `<span class="chip ${cls}">${esc(text)}</span>`;
+}
+// the draft is done for you: how your hero matches up, and the items to plan for
+function doneHtml(us, slot, draft) {
+  const t = T[lang], L = last.advice.lineup[us] || [], heroAt = slot != null ? draft[us][slot] : null;
+  const chipsOf = (xs, cls, f) => xs.map(x => `<span class="chip ${cls}">${esc(f(x.name, pct(x.v)))}</span>`).join("");
+  let h = "";
+  const mine = heroAt && L.find(x => x.key === heroAt.key);
+  if (mine) {
+    const good = mine.vs.filter(x => x.v >= 0.01), bad = mine.vs.filter(x => x.v <= -0.01).reverse(), syn = mine.syn.filter(x => x.v >= 0.01);
+    h += `<div class="card top done"><div class="pic"><img src="/heroes/${mine.key}.png" alt=""></div><div><div class="name">${esc(mine.name)}</div><div class="meta">${esc(t.doneT)}</div></div><div></div>
+      <div class="chips">${chipsOf(good, "c", t.counter)}${chipsOf(bad, "w", t.weak)}${chipsOf(syn, "s", t.synergy)}${!good.length && !bad.length && !syn.length ? `<span class="chip m">${esc(t.evenT)}</span>` : ""}</div></div>`;
+  } else {
+    h += `<div class="label"><span>${esc(t.teamT)}</span></div>` + L.map(x => { const best = x.vs[0], worst = x.vs[x.vs.length - 1];
+      return `<div class="trow"><img src="/heroes/${x.key}.png" alt=""><b>${esc(x.name)}</b><span class="chips">${best && best.v >= 0.01 ? `<span class="chip c">${esc(t.counter(best.name, pct(best.v)))}</span>` : ""}${worst && worst.v <= -0.01 ? `<span class="chip w">${esc(t.weak(worst.name, pct(worst.v)))}</span>` : ""}</span></div>`; }).join("");
+  }
+  const want = curPos >= 4 ? "sup" : curPos >= 1 ? "core" : null;
+  const its = ((last.advice.items && last.advice.items[us]) || []).filter(i => !want || i.who === "any" || i.who === want).slice(0, 4);
+  if (its.length) h += `<div class="label" style="margin-top:6px"><span>${esc(t.planT)}</span></div>` + its.map(i => `<div class="icard"><img src="/items/${i.key}.png" alt="" onerror="this.style.visibility='hidden'">
+      <div class="name">${esc(i.name)}<span class="who">${esc(t.who[i.who])}</span></div>
+      <div class="chips">${i.reasons.map(r => `<span class="chip c">${esc(t.trait[r.trait](r.heroes.join(", ")))}</span>`).join("")}</div></div>`).join("");
+  return h + `<div class="note">${esc(t.doneNote)}</div>`;
 }
 function mainText(m) {
   const t = T[lang], M = t.main;
@@ -452,13 +480,23 @@ function render() {
     document.getElementById("foot").textContent = "";
     return;
   }
+  // once you have picked (or all 10 are in), picking advice is over: show your matchups and what to buy instead
+  const allPicked = !!draft && [...draft.radiant, ...draft.dire].every(s => s.state === "picked");
+  const mePicked = !!draft && mySlot != null && draft[us][mySlot] && draft[us][mySlot].state === "picked";
+  const done = !!(last.advice && last.advice.lineup) && (mePicked || allPicked);
+  document.getElementById("tabs").parentElement.hidden = done;
+  const mb = document.getElementById("morebtn");
+  if (done) {
+    needs.hidden = true; document.getElementById("legend").hidden = true; mb.hidden = true;
+    list.innerHTML = doneHtml(us, mePicked ? mySlot : null, draft);
+  } else {
   needs.hidden = !a.missingRoles.length;
   needs.innerHTML = esc(t.needs) + " " + a.missingRoles.map(r => `<span>${esc(t.role[r] || r)}</span>`).join("");
   const rows = tab === "rec" ? a.recommend : a.avoid;
   const shown = showAll ? rows : rows.slice(0, 5);
   list.innerHTML = shown.map((h, i) => card(h, i, tab === "avoid")).join("") || `<div class="empty">${tab === "rec" ? t.none : t.noavoid}</div>`;
-  const mb = document.getElementById("morebtn");
   mb.hidden = rows.length <= 5; mb.textContent = showAll ? t.lessBtn : t.moreBtn(rows.length - 5);
+  }
   // teammates who have not picked yet (shown once you have picked)
   const party = last.advice && last.advice.party && last.advice.party[us];
   const myPicked = draft && mySlot != null && draft[us][mySlot] && draft[us][mySlot].state === "picked";
@@ -673,7 +711,7 @@ document.getElementById("lang").addEventListener("click", () => { lang = lang ==
 // click a suggestion: copy the hero name (the player still picks and locks in the game themself)
 var toastTimer = null;
 document.getElementById("list").addEventListener("click", e => {
-  const c = e.target.closest(".card"); if (!c) return;
+  const c = e.target.closest(".card"); if (!c || !c.dataset.name) return;
   const name = c.dataset.name;
   if (window.desktop) window.desktop.copy(name); else if (navigator.clipboard) navigator.clipboard.writeText(name).catch(() => {});
   const el = document.getElementById("toast");
