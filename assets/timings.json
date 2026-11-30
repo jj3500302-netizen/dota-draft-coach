@@ -12,5 +12,7 @@
     { "id": "stack", "first": 53, "every": 60, "lead": 6 }
   ],
   "roshan": { "respawnMin": 480, "respawnMax": 660, "aegis": 300 },
-  "tormentorRespawn": 600
+  "tormentorRespawn": 600,
+  "glyphCooldown": 300,
+  "buybackCooldown": 480
 }

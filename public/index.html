@@ -104,6 +104,11 @@
 
   /* in-game view */
   .view { display:flex; flex-direction:column; gap:12px; }
+  .ecd { display:grid; grid-template-columns:repeat(6,1fr); gap:4px; }
+  .ech { background:var(--panel2); border:1px solid var(--line); border-radius:7px; padding:3px 2px; display:flex; flex-direction:column; align-items:center; gap:2px; color:var(--muted); }
+  .ech img { width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:4px; } .ech span { height:20px; display:grid; place-items:center; }
+  .ech b { font-size:11px; font-variant-numeric:tabular-nums; } .ech.on { border-color:var(--bad); } .ech.on b { color:var(--bad); }
+  .ech.gl { justify-content:center; font-size:15px; }
   .mainr { font-size:11.5px; color:var(--accent); font-weight:600; margin-top:1px; }
   .more { align-self:center; }
   .prow { background:var(--panel); border:1px solid var(--line); border-radius:9px; padding:7px 8px; display:flex; flex-direction:column; gap:5px; margin-top:6px; }
@@ -218,6 +223,8 @@
     <div class="label"><span data-i="objectives"></span></div>
     <div class="objs" id="objs"></div>
     <div class="btnrow"><button class="tbtn" id="roshBtn"></button><button class="tbtn" id="tormBtn"></button></div>
+    <div class="label" style="margin-top:8px"><span data-i="enemyT"></span></div>
+    <div class="ecd" id="ecd"></div>
   </section>
   <section>
     <div class="label"><span data-i="itemsT"></span></div>
@@ -290,7 +297,9 @@ const T = {
     obj: { bounty: "Bounty rune", water: "Water rune", power: "Power rune", wisdom: "Shrine of Wisdom (XP)", lotus: "Lotus", tormentor: "Tormentor เกิด",
       night: "เข้ากลางคืน", day: "เข้ากลางวัน", roshMove: "Roshan ย้ายรัง", aegis: "Aegis หมดอายุ", roshMin: "Roshan อาจเกิดแล้ว", roshMax: "Roshan เกิดแน่นอน", tormRe: "Tormentor เกิดใหม่", daynight: "กลางวัน/กลางคืน",
       stack: "Stack (ซัพ)", tp: "ไม่มี TP", bb: "เงิน buyback", ward: "วอร์ดค้าง", stash: "ของใน stash", neutral: "ช่อง neutral", unrel: "ทอง unreliable",
-      lowhp: "เลือดน้อย", dispel: "แก้ silence/disarm", building: "ป้อมโดนตี", skill: "สกิลที่ควรอัป", aegisAlly: "Aegis ทีมเรา", aegisEnemy: "Aegis ศัตรู" },
+      lowhp: "เลือดน้อย", dispel: "แก้ silence/disarm", building: "ป้อมโดนตี", skill: "สกิลที่ควรอัป", aegisAlly: "Aegis ทีมเรา", aegisEnemy: "Aegis ศัตรู",
+      eglyph: "Glyph ศัตรูกลับมา", ebb: "Buyback ศัตรูกลับมา" },
+    enemyT: "ศัตรู: คลิกฮีโร่ตอนเขาซื้อ buyback · คลิก Glyph ตอนเขาใช้ (คลิกซ้ำเพื่อยกเลิก)", glyphBtn: "Glyph",
     roshBtn: "Roshan ตายตอนนี้", roshOn: "ล้างเวลา Roshan", tormBtn: "Tormentor ตายตอนนี้", tormOn: "ล้างเวลา Tormentor",
     who: { core: "สำหรับ core", sup: "สำหรับ support", any: "" },
     trait: { evasion: h => `${h} หลบการตี`, passive: h => `ปิด passive ของ ${h}`, heal: h => `ลดฮีล/regen ของ ${h}`, invis: h => `${h} ล่องหน`,
@@ -305,7 +314,7 @@ const T = {
     partyCopied: "คัดลอกแล้ว — วางในแชทให้เพื่อนได้เลย",
     leadT: "เตือนล่วงหน้ากี่วินาที", nudgeT: "เตือนให้ดูแผนที่ทุก", nudgeOff: "ไม่เตือน", prioT: "ให้น้ำหนักตอนแนะนำฮีโร่",
     prio: { counter: "ชนะทางศัตรู", synergy: "เข้ากับเพื่อน", winrate: "winrate แพตช์นี้", pos: "ตรงตำแหน่ง", pool: "ฮีโร่ที่คุณเล่น" },
-    hotkeysT: "ปุ่มลัด: Ctrl+Alt+1–5 เปลี่ยนตำแหน่ง · Ctrl+Alt+0 อ่านจากจอ · Ctrl+Alt+I เปิด/ปิดคำแนะนำไอเทมในเกม",
+    hotkeysT: "ปุ่มลัด: Ctrl+Alt+1–5 เปลี่ยนตำแหน่ง · Ctrl+Alt+0 อ่านจากจอ · Ctrl+Alt+I คำแนะนำไอเทม · Ctrl+Alt+G ศัตรูใช้ Glyph · Ctrl+Alt+F1–F5 ศัตรูคนที่ 1–5 (ซ้ายไปขวา) ซื้อ buyback",
     posSet: p => `ตำแหน่ง: ${p}`, goalsT: "เป้าหมายเกมนี้",
   },
   en: {
@@ -332,7 +341,9 @@ const T = {
     obj: { bounty: "Bounty runes", water: "Water runes", power: "Power rune", wisdom: "Shrine of Wisdom (XP)", lotus: "Lotus", tormentor: "Tormentor spawns",
       night: "Night falls", day: "Day breaks", roshMove: "Roshan changes pit", aegis: "Aegis expires", roshMin: "Roshan may be back", roshMax: "Roshan is up for sure", tormRe: "Tormentor respawns", daynight: "Day / night",
       stack: "Stacking (supports)", tp: "No TP", bb: "Buyback gold", ward: "Unplaced ward", stash: "Items in stash", neutral: "Neutral slot", unrel: "Unreliable gold",
-      lowhp: "Low HP", dispel: "Remove silence/disarm", building: "Tower under attack", skill: "Skill to level", aegisAlly: "Our Aegis", aegisEnemy: "Enemy Aegis" },
+      lowhp: "Low HP", dispel: "Remove silence/disarm", building: "Tower under attack", skill: "Skill to level", aegisAlly: "Our Aegis", aegisEnemy: "Enemy Aegis",
+      eglyph: "Enemy glyph back", ebb: "Enemy buyback back" },
+    enemyT: "Enemy: click a hero when they buy back · click Glyph when they use it (click again to cancel)", glyphBtn: "Glyph",
     roshBtn: "Roshan died now", roshOn: "Clear Roshan timer", tormBtn: "Tormentor died now", tormOn: "Clear Tormentor timer",
     who: { core: "for cores", sup: "for supports", any: "" },
     trait: { evasion: h => `${h} has evasion`, passive: h => `Breaks ${h}'s passive`, heal: h => `Cuts ${h}'s healing`, invis: h => `${h} goes invisible`,
@@ -347,7 +358,7 @@ const T = {
     partyCopied: "Copied — paste it in chat for your team",
     leadT: "Warn me this many seconds before", nudgeT: "Remind me to check the map every", nudgeOff: "Off", prioT: "What matters most in hero suggestions",
     prio: { counter: "Counters", synergy: "Synergy", winrate: "Patch winrate", pos: "Position fit", pool: "Your heroes" },
-    hotkeysT: "Hotkeys: Ctrl+Alt+1–5 set your position · Ctrl+Alt+0 read it from the screen · Ctrl+Alt+I item hints in game",
+    hotkeysT: "Hotkeys: Ctrl+Alt+1–5 set your position · Ctrl+Alt+0 read it from the screen · Ctrl+Alt+I item hints · Ctrl+Alt+G enemy used Glyph · Ctrl+Alt+F1–F5 enemy 1–5 (left to right) bought back",
     posSet: p => `Position: ${p}`, goalsT: "Goals this game",
   },
 };
@@ -462,7 +473,7 @@ function render() {
 }
 
 // ---------- in-game view ----------
-const MUTABLE = ["bounty", "water", "power", "wisdom", "lotus", "tormentor", "daynight", "stack", "tp", "bb", "ward", "stash", "neutral", "unrel", "lowhp", "dispel", "building", "skill"];
+const MUTABLE = ["bounty", "water", "power", "wisdom", "lotus", "tormentor", "daynight", "stack", "eglyph", "ebb", "tp", "bb", "ward", "stash", "neutral", "unrel", "lowhp", "dispel", "building", "skill"];
 const LEADS = ["bounty", "water", "power", "wisdom", "lotus", "tormentor", "daynight", "stack"];
 let leadsDrawn = false, prioDrawn = false;
 function drawSettings() {
@@ -558,6 +569,11 @@ function renderGame() {
   const ge = document.getElementById("ggoals"), gl = g.goals || [];
   ge.hidden = !gl.length;
   if (gl.length && typeof goalLine === "function") ge.innerHTML = `<div class="label"><span>${esc(t.goalsT)}</span></div>` + gl.map(x => goalLine(x, false)).join("");
+  const ec = last.enemyCd || { bb: [] }, fh = g.foeHeroes || [null, null, null, null, null], tmg = last.timings || {}, cnow = clockNow();
+  const left = (v, cd) => (v == null ? null : v + cd - cnow);
+  document.getElementById("ecd").innerHTML = fh.map((h, i) => { const l = left(ec.bb[i], tmg.buybackCooldown || 480);
+    return `<button class="ech ${l > 0 ? "on" : ""}" data-slot="${i}" title="${esc(h ? h.name : "#" + (i + 1))}">${h ? `<img src="/heroes/${h.key}.png" alt="">` : `<span>${i + 1}</span>`}<b>${l > 0 ? mmss(l) : "BB"}</b></button>`; }).join("") +
+    (() => { const l = left(ec.glyph, tmg.glyphCooldown || 300); return `<button class="ech gl ${l > 0 ? "on" : ""}" data-glyph="1">🛡<b>${l > 0 ? mmss(l) : esc(t.glyphBtn)}</b></button>`; })();
   const rb = document.getElementById("roshBtn"), tb = document.getElementById("tormBtn");
   rb.textContent = rosh != null ? t.roshOn : t.roshBtn; rb.classList.toggle("on", rosh != null);
   tb.textContent = torm != null ? t.tormOn : t.tormBtn; tb.classList.toggle("on", torm != null);
@@ -619,6 +635,10 @@ function tick() {
 }
 setInterval(tick, 250);
 const mark = (k, v) => fetch("/manual", { method: "POST", body: JSON.stringify({ [k]: v }) }).catch(() => {});
+document.getElementById("ecd").addEventListener("click", e => {
+  const b = e.target.closest(".ech"); if (!b) return;
+  fetch("/enemycd", { method: "POST", body: JSON.stringify(b.dataset.glyph ? { kind: "glyph" } : { kind: "bb", slot: +b.dataset.slot }) }).catch(() => {});
+});
 document.getElementById("roshBtn").addEventListener("click", () => mark("rosh", rosh != null ? null : Math.round(clockNow())));
 document.getElementById("tormBtn").addEventListener("click", () => mark("torm", torm != null ? null : Math.round(clockNow())));
 document.getElementById("sound").addEventListener("click", () => { soundOn = !soundOn; store.set("sound", soundOn ? "1" : "0"); if (soundOn) beep(); render(); });

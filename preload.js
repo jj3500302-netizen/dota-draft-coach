@@ -9,6 +9,10 @@ contextBridge.exposeInMainWorld("desktop", {
   hudMouse: (inside) => ipcRenderer.send("hud-mouse", inside),
   hudToggleMain: () => ipcRenderer.send("hud-toggle-main"),
   onHotkey: (cb) => ipcRenderer.on("hotkey", (_e, k) => cb(k)),
+  timersLive: (on) => ipcRenderer.send("timers-live", on),
+  timersMouse: (inside) => ipcRenderer.send("timers-mouse", inside),
+  timersSize: (w) => ipcRenderer.send("timers-size", w),
+  timersSide: (side) => ipcRenderer.send("timers-side", side),
   minimize: () => ipcRenderer.send("minimize"),
   close: () => ipcRenderer.send("close"),
 });

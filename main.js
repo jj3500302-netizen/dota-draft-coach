@@ -4,7 +4,7 @@ const path = require("path");
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  let win = null, hud = null, compact = false, fullBounds = null, hiddenForGame = false;
+  let win = null, hud = null, tmr = null, compact = false, fullBounds = null, hiddenForGame = false;
   app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 
   // Compact mode starts in the empty strip at the right edge of Dota's hero-selection screen
@@ -79,14 +79,39 @@ else {
     ipcMain.on("hud-toggle-main", () => { hiddenForGame = false; if (win.isVisible()) win.hide(); else win.showInactive(); });
     win.on("closed", () => app.quit());
 
+    // Enemy glyph / buyback timers: a thin see-through row the player drags once to sit under the enemy heroes
+    // in Dota's top bar. The enemy is on the left of the top bar when they are Radiant, on the right when Dire,
+    // so a spot is remembered for each side.
+    const tmrFile = path.join(app.getPath("userData"), "timers-pos.json");
+    let tmrPos = {}, tmrSide = "dire";
+    try { tmrPos = JSON.parse(fs.readFileSync(tmrFile, "utf8")); } catch {}
+    const tmrDefault = (side) => ({ x: pb.x + Math.round((side === "radiant" ? 520 : 1070) * hk) - 14, y: pb.y + Math.round(46 * hk) });
+    const tmrPlace = () => { const p = tmrPos[tmrSide]; const b = tmr.getBounds(); const at = p && onScreen({ ...p, width: b.width, height: b.height }) ? p : tmrDefault(tmrSide); tmr.setPosition(at.x, at.y); };
+    tmr = new BrowserWindow({
+      width: 440, height: 26, show: false, frame: false, transparent: true, resizable: false, hasShadow: false, skipTaskbar: true, focusable: false, alwaysOnTop: true,
+      webPreferences: { preload: path.join(__dirname, "preload.js"), backgroundThrottling: false },
+    });
+    tmr.setAlwaysOnTop(true, "screen-saver");
+    tmr.setIgnoreMouseEvents(true, { forward: true });
+    tmr.loadURL(`http://127.0.0.1:${PORT}/timers`);
+    tmrPlace();
+    tmr.on("moved", () => { const b = tmr.getBounds(); tmrPos[tmrSide] = { x: b.x, y: b.y }; try { fs.writeFileSync(tmrFile, JSON.stringify(tmrPos)); } catch {} });
+    ipcMain.on("timers-live", (_e, on) => { if (on) tmr.showInactive(); else tmr.hide(); });
+    ipcMain.on("timers-mouse", (_e, inside) => tmr.setIgnoreMouseEvents(!inside, { forward: true }));
+    ipcMain.on("timers-size", (_e, w) => { const b = tmr.getBounds(); tmr.setBounds({ x: b.x, y: b.y, width: Math.max(200, Math.min(900, Math.round(+w) || 440)), height: 26 }); });
+    ipcMain.on("timers-side", (_e, side) => { if (side === "radiant" || side === "dire") { tmrSide = side; tmrPlace(); } });
+
     // hotkeys that work while Dota has focus: Ctrl+Alt+1-5 position, Ctrl+Alt+0 back to "read from screen", Ctrl+Alt+I item hints
-    const hotkey = (k) => { for (const w of [win, hud]) if (w && !w.isDestroyed()) w.webContents.send("hotkey", k); };
+    const hotkey = (k) => { for (const w of [win, hud, tmr]) if (w && !w.isDestroyed()) w.webContents.send("hotkey", k); };
     for (let i = 0; i <= 5; i++) globalShortcut.register("CommandOrControl+Alt+" + i, () => hotkey("pos" + i));
     globalShortcut.register("CommandOrControl+Alt+I", () => hotkey("hints"));
+    // enemy used glyph / enemy 1-5 (left to right in the top bar) bought back
+    globalShortcut.register("CommandOrControl+Alt+G", () => hotkey("eglyph"));
+    for (let i = 1; i <= 5; i++) globalShortcut.register("CommandOrControl+Alt+F" + i, () => hotkey("ebb" + i));
     app.on("will-quit", () => globalShortcut.unregisterAll());
 
     ipcMain.on("pin", (_e, on) => win.setAlwaysOnTop(!!on, "screen-saver"));
-    ipcMain.on("opacity", (_e, v) => { const o = Math.min(1, Math.max(0.3, +v || 1)); win.setOpacity(o); hud.setOpacity(o); });
+    ipcMain.on("opacity", (_e, v) => { const o = Math.min(1, Math.max(0.3, +v || 1)); win.setOpacity(o); hud.setOpacity(o); if (tmr) tmr.setOpacity(o); });
     ipcMain.on("mode", (_e, mode) => {
       const want = mode === "compact";
       if (want === compact) return;

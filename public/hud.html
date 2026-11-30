@@ -60,7 +60,7 @@
 const L = {
   th: { bounty: "Bounty rune", water: "Water rune", power: "Power rune", wisdom: "Shrine of Wisdom", lotus: "Lotus", tormentor: "Tormentor เกิด", night: "เข้ากลางคืน", day: "เข้ากลางวัน",
     aegis: "Aegis หมดอายุ", roshMin: "Roshan อาจเกิดแล้ว", roshMax: "Roshan เกิดแน่นอน", tormRe: "Tormentor เกิดใหม่", now: "ตอนนี้!", ally: " (ทีมเรา)", enemy: " (ศัตรู)",
-    stack: "Stack: ตีแคมป์ราว :53–:55 (ancient :53)",
+    stack: "Stack: ตีแคมป์ราว :53–:55 (ancient :53)", eglyph: "Glyph ศัตรูกลับมาใช้ได้", ebb: o => o.who + " ซื้อ buyback ได้อีก",
     tp: () => "ไม่มี TP — ซื้อเลย", bb: v => "เงิน buyback ไม่พอ (ขาด " + v.need + ")", ward: () => "มีวอร์ดในตัว — วางเลย", stash: v => "มีของใน stash " + v.n + " ชิ้น — ส่งของ",
     neutral: v => "ใส่ " + (v.name || v.item) + " ในช่อง neutral", unrel: v => "ทอง unreliable " + v.gold + " — ใช้ก่อนตาย", lowhp: v => "เลือดเหลือ " + v.pct + "%!",
     silence: v => "โดน silence — กด " + (v.name || v.item), disarm: v => "โดน disarm — กด " + (v.name || v.item),
@@ -70,7 +70,7 @@ const L = {
     ctrT: "ไอเทมแก้ทาง", skillT: "สกิลที่คนส่วนใหญ่อัป", lv: "Lv", talent: "ทาเลนต์", noData: "กำลังโหลดบิลด์ของฮีโร่นี้…" },
   en: { bounty: "Bounty runes", water: "Water runes", power: "Power rune", wisdom: "Shrine of Wisdom", lotus: "Lotus", tormentor: "Tormentor spawns", night: "Night falls", day: "Day breaks",
     aegis: "Aegis expires", roshMin: "Roshan may be back", roshMax: "Roshan is up", tormRe: "Tormentor respawns", now: "now!", ally: " (ours)", enemy: " (enemy)",
-    stack: "Stack: hit the camp at about :53–:55 (ancients :53)",
+    stack: "Stack: hit the camp at about :53–:55 (ancients :53)", eglyph: "Enemy glyph is back", ebb: o => o.who + " can buy back again",
     tp: () => "No TP scroll — buy one", bb: v => "No buyback gold (need " + v.need + " more)", ward: () => "You're holding a ward — place it", stash: v => v.n + " item(s) in your stash — courier them",
     neutral: v => "Put " + (v.name || v.item) + " in your neutral slot", unrel: v => v.gold + " unreliable gold — spend it before you die", lowhp: v => "Low HP: " + v.pct + "%!",
     silence: v => "Silenced — use " + (v.name || v.item), disarm: v => "Disarmed — use " + (v.name || v.item),
@@ -82,7 +82,7 @@ const L = {
 const MUTE_OF = { silence: "dispel", disarm: "dispel", throne: "building" };
 const ICON = { bounty: "bottle_bounty", water: "bottle_water", power: "bottle_doubledamage", wisdom: "tome_of_knowledge", lotus: "famango", tormentor: "aghanims_shard", tormRe: "aghanims_shard",
   aegis: "aegis", roshMin: "roshans_banner", roshMax: "roshans_banner" };
-const EMOJI = { night: "🌙", day: "☀️", stack: "⏱", buyback: "↺", unrel: "🪙", lowhp: "❤", tower: "🏰", throne: "🏛", skill: "⬆" };
+const EMOJI = { night: "🌙", day: "☀️", stack: "⏱", eglyph: "🛡", ebb: "↺", buyback: "↺", unrel: "🪙", lowhp: "❤", tower: "🏰", throne: "🏛", skill: "⬆" };
 const CDN = k => "https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/items/" + k + ".png";
 const LOCAL = new Set(Object.values(ICON).concat(["black_king_bar", "manta", "lotus_orb", "satanic", "cyclone", "wind_waker", "guardian_greaves", "disperser"]));
 const ls = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } };
@@ -111,6 +111,13 @@ function upcoming(c) {
   if (m.rosh != null) for (const [id, at] of [["aegis", m.rosh + tm.roshan.aegis], ["roshMin", m.rosh + tm.roshan.respawnMin], ["roshMax", m.rosh + tm.roshan.respawnMax]])
     if (at > c - 5) out.push({ id, t: at, lead: 30, team: id === "aegis" ? m.aegisTeam : null });
   if (m.torm != null && m.torm + tm.tormentorRespawn > c - 5) out.push({ id: "tormRe", t: m.torm + tm.tormentorRespawn, lead: 60 });
+  const ec = last.enemyCd || {};
+  if (ec.glyph != null && !muted.has("eglyph")) { const at = ec.glyph + (tm.glyphCooldown || 300); if (at > c - 5) out.push({ id: "eglyph", t: at, lead: 15 }); }
+  (ec.bb || []).forEach((v, i) => {
+    if (v == null || muted.has("ebb")) return;
+    const at = v + (tm.buybackCooldown || 480), h = ((last.game && last.game.foeHeroes) || [])[i];
+    if (at > c - 5) out.push({ id: "ebb", t: at, lead: 15, who: h ? h.name : "#" + (i + 1), slot: i });
+  });
   return out.filter(o => o.t - c <= o.lead).sort((a, b) => a.t - b.t);
 }
 // reminders and urgent prompts from the server (it watches your hero)
@@ -144,14 +151,14 @@ function tick() {
   const due = upcoming(c).slice(0, 3);
   const al = liveAlerts(c).slice(0, 4);
   const pops = document.getElementById("pops");
-  const items = al.map(a => ({ key: "a:" + a.id + ":" + a.since, a })).concat(due.map(o => ({ key: "t:" + o.id + o.t + (o.team || ""), o })));
+  const items = al.map(a => ({ key: "a:" + a.id + ":" + a.since, a })).concat(due.map(o => ({ key: "t:" + o.id + o.t + (o.team || "") + (o.slot ?? ""), o })));
   const key = items.map(x => x.key).join("|") + lang;
   if (key !== popKey) {   // rebuild only when the set changes, so the fade-in does not replay every tick
     popKey = key;
     pops.innerHTML = items.map(x => {
       if (x.a) { const a = x.a, txt = t[a.k] ? t[a.k](a.v || {}) : a.k; return '<div class="pop ' + (a.urgent ? "urgent" : a.k === "skill" ? "skill" : "remind") + '">' + iconHtml(a.icon) + "<span>" + esc(txt) + "</span></div>"; }
       const o = x.o;
-      return '<div class="pop">' + (ICON[o.id] ? '<img src="/items/' + ICON[o.id] + '.png" alt="">' : "<i>" + (EMOJI[o.id] || "•") + "</i>") + "<span>" + esc(t[o.id] + (o.team ? t[o.team] : "")) + "</span><b></b></div>";
+      return '<div class="pop">' + (ICON[o.id] ? '<img src="/items/' + ICON[o.id] + '.png" alt="">' : "<i>" + (EMOJI[o.id] || "•") + "</i>") + "<span>" + esc((typeof t[o.id] === "function" ? t[o.id](o) : t[o.id]) + (o.team ? t[o.team] : "")) + "</span><b></b></div>";
     }).join("");
   }
   items.forEach((x, i) => {

@@ -24,7 +24,7 @@ A small desktop app that reads the draft from your screen and suggests heroes, t
 ## Limits
 
 - Tuned on a 1920x1080 screen. Other resolutions or aspect ratios may read picks wrongly.
-- Dota only tells the app about your own hero, so there are no enemy positions, enemy glyph or enemy buyback timers.
+- Dota only tells the app about your own hero, so it cannot see enemy positions, or when the enemy uses glyph or buys back. The enemy timer row (drag it once under the enemy heroes in the top bar, − / + to match the spacing) starts an 8:00 buyback timer when you click a hero or press Ctrl+Alt+F1–F5, and a 5:00 glyph timer on 🛡 or Ctrl+Alt+G.
 - Bans are not read. Role labels only exist in ranked role queue; otherwise choose your position yourself.
 - Counter items are hand-written rules, not statistics. Objective times are for patch 7.41f (`assets/timings.json`).
 - It only reads the screen and Dota's official Game State Integration. It does not touch the game's memory or click anything in the game.

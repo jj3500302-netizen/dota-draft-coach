@@ -41,6 +41,9 @@ let manual = { rosh: null, torm: null, aegisTeam: null };   // Roshan / Tormento
 let prefs = readJson("prefs.json", { weights: null });   // draft priorities chosen in the app
 let goals = readJson("goals.json", []);                   // up to 3 personal goals for each match
 let uiPos = null;        // position chosen in the app or with a hotkey (this match only)
+// enemy glyph / buyback: Dota sends nothing about the enemy, so the player starts these with a click or hotkey
+const noEnemyCd = () => ({ glyph: null, bb: [null, null, null, null, null] });
+let enemyCd = noEnemyCd();   // game clock when used
 let adviceCache = null;  // draft advice only changes when the draft or the stats change
 let lastGameCast = 0;
 let current = null;      // last confirmed draft
@@ -78,9 +81,10 @@ function payload() {
     const foe = gsi.team === "radiant" ? "dire" : gsi.team === "dire" ? "radiant" : null;
     const enemies = current && foe ? current[foe].filter((s) => s.state === "picked").map((s) => ({ key: s.key, name: s.hero })) : [];
     live = { ...game, history, bench, mine: insights.baselineAt(game.heroId, game.clock), enemiesKnown: enemies.length, items: counterItems(enemies, game.owned),
+      foeSide: foe, foeHeroes: current && foe ? current[foe].map((sl) => (sl.state === "picked" ? { key: sl.key, name: sl.hero } : null)) : null,
       alerts: liveTrack.alerts().map((a) => (a.v && a.v.item ? { ...a, v: { ...a.v, name: itemName(a.v.item) } } : a)), hints: hints(), goals: liveTrack.evalGoals(goals, liveTrack.current(), false), dead: liveTrack.dead(), inBase: liveTrack.inBase() };
   }
-  return JSON.stringify({ gsi, draft: current, roles, advice: live ? null : advice, game: live, timings, manual, myPos: myPos(), prefs, goals, me: insights.state(), data: updater.state(), capturing: ALWAYS || !!FILE || DRAFT_STATES.has(gsi.state) });
+  return JSON.stringify({ gsi, draft: current, roles, advice: live ? null : advice, game: live, timings, manual, enemyCd, myPos: myPos(), prefs, goals, me: insights.state(), data: updater.state(), capturing: ALWAYS || !!FILE || DRAFT_STATES.has(gsi.state) });
 }
 
 // our position: chosen in the app / by hotkey, else read from the ranked role label under our slot
@@ -212,6 +216,15 @@ const server = http.createServer((req, res) => {
           if (data.pos !== undefined) { const p = +data.pos; uiPos = p >= 1 && p <= 5 ? p : null; }
           return broadcast();
         }
+        if (req.url === "/enemycd") {
+          if (!game) return;
+          const now = Math.round(game.clock), slot = +data.slot;
+          // a second press while the timer runs clears it (pressed by mistake)
+          const toggle = (v, cd) => (v != null && now - v < cd ? null : now);
+          if (data.kind === "glyph") enemyCd.glyph = toggle(enemyCd.glyph, timings.glyphCooldown || 300);
+          if (data.kind === "bb" && slot >= 0 && slot <= 4) enemyCd.bb[slot] = toggle(enemyCd.bb[slot], timings.buybackCooldown || 480);
+          return broadcast();
+        }
         if (req.url === "/goals") {
           goals = (Array.isArray(data.goals) ? data.goals : []).slice(0, 3).filter((g) => g && g.type && Number.isFinite(+g.value)).map((g) => ({ type: String(g.type), value: +g.value, item: g.item ? String(g.item) : undefined }));
           writeJson("goals.json", goals);
@@ -226,7 +239,7 @@ const server = http.createServer((req, res) => {
         const team = data.player?.team_name ?? gsi.team;
         const teamSlot = data.player?.team_slot ?? gsi.teamSlot;
         const matchid = data.map?.matchid ?? null;
-        if (matchid && matchid !== gsi.matchid) { current = null; adviceCache = null; pending = null; roles = noRoles(); game = null; history = []; bench = null; manual = { rosh: null, torm: null, aegisTeam: null }; uiPos = null; } // new game
+        if (matchid && matchid !== gsi.matchid) { current = null; adviceCache = null; pending = null; roles = noRoles(); game = null; history = []; bench = null; manual = { rosh: null, torm: null, aegisTeam: null }; uiPos = null; enemyCd = noEnemyCd(); } // new game
         if (state !== gsi.state) console.log(`GSI: ${state ?? "menu"}`);
         const changed = state !== gsi.state || team !== gsi.team || teamSlot !== gsi.teamSlot || matchid !== gsi.matchid;
         gsi = { state, team, teamSlot, matchid };
@@ -260,7 +273,7 @@ const server = http.createServer((req, res) => {
     }
   }
   res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-  fs.createReadStream(path.join(__dirname, "public", req.url === "/hud" ? "hud.html" : "index.html")).pipe(res);
+  fs.createReadStream(path.join(__dirname, "public", req.url === "/hud" ? "hud.html" : req.url === "/timers" ? "timers.html" : "index.html")).pipe(res);
 });
 
 // data for the report and players pages

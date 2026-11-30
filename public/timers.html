@@ -1,0 +1,112 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Draft Coach enemy timers</title>
+<style>
+  * { box-sizing:border-box; }
+  html, body { margin:0; background:transparent; overflow:hidden; user-select:none; }
+  body { font:11px/1 "Segoe UI", "Leelawadee UI", system-ui, sans-serif; color:#f4eaec; padding:2px; }
+  .row { display:flex; align-items:center; height:22px; gap:0; }
+  .grip { -webkit-app-region:drag; width:12px; align-self:stretch; display:grid; place-items:center; color:#a98c98; font-size:9px; cursor:move; background:rgba(5,5,15,.45); border-radius:4px 0 0 4px; }
+  .slots { display:flex; }
+  .slot { width:var(--w, 63px); height:20px; display:flex; align-items:center; justify-content:center; gap:3px; cursor:pointer; border-radius:3px; }
+  .slot:hover { background:rgba(213,100,95,.25); outline:1px solid rgba(213,100,95,.6); }
+  .slot img { width:20px; height:11px; object-fit:cover; border-radius:2px; opacity:.55; }
+  .slot b { font-variant-numeric:tabular-nums; font-size:11.5px; padding:1px 4px; border-radius:3px; background:rgba(5,5,15,.72); color:#e6a15c; }
+  .slot b.ready { color:#58c26a; animation:flash .6s ease-in-out 4 alternate; }
+  .slot:not(.on) b { display:none; }
+  .slot.ready:not(.on) b { display:inline; }
+  .glyph { margin-left:6px; height:20px; display:flex; align-items:center; gap:3px; padding:0 5px; border-radius:4px; background:rgba(5,5,15,.6); border:1px solid rgba(213,100,95,.4); cursor:pointer; color:#a98c98; }
+  .glyph:hover { color:#f4eaec; } .glyph b { font-variant-numeric:tabular-nums; color:#e6a15c; font-size:11.5px; }
+  .glyph b.ready { color:#58c26a; }
+  .size { margin-left:4px; display:flex; gap:1px; }
+  .size button { width:14px; height:16px; padding:0; border:0; border-radius:3px; background:rgba(5,5,15,.5); color:#a98c98; font:inherit; font-size:11px; cursor:pointer; }
+  .size button:hover { color:#f4eaec; }
+  @keyframes flash { to { opacity:.35; } }
+</style>
+</head>
+<body>
+<div class="row" id="row">
+  <span class="grip" id="grip">⋮⋮</span>
+  <div class="slots" id="slots"></div>
+  <span class="glyph" id="glyph" title="">🛡<b id="gt"></b></span>
+  <span class="size"><button id="minus" title="">−</button><button id="plus" title="">+</button></span>
+</div>
+<script>
+// A thin row that sits under the enemy heroes in Dota's top bar: buyback cooldown under each hero, and the
+// enemy glyph. Dota does not tell a player's app when the enemy glyphs or buys back, so a click here
+// (or Ctrl+Alt+F1-F5 / Ctrl+Alt+G) starts the timer. Drag ⋮⋮ once to line it up, − / + to match the spacing.
+const ls = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+const mmss = s => { const n = Math.max(0, Math.round(s)); return Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0"); };
+const TXT = {
+  th: { slot: n => "คลิกเมื่อ " + n + " ซื้อ buyback (Ctrl+Alt+F1–F5) · คลิกอีกครั้งเพื่อยกเลิก", glyph: "คลิกเมื่อศัตรูใช้ Glyph (Ctrl+Alt+G)", minus: "แคบลง", plus: "กว้างขึ้น", enemy: "ศัตรู" },
+  en: { slot: n => "Click when " + n + " buys back (Ctrl+Alt+F1–F5) · click again to cancel", glyph: "Click when the enemy uses Glyph (Ctrl+Alt+G)", minus: "Narrower", plus: "Wider", enemy: "enemy" },
+};
+let last = {}, clockBase = 0, clockAt = 0, clockSeen = null, live = null, side = null;
+let w = +ls("timerSlotW", "63");
+const clockNow = () => clockBase + (last.game && last.game.paused ? 0 : Math.min(3, (performance.now() - clockAt) / 1000));
+const send = (body) => fetch("/enemycd", { method: "POST", body: JSON.stringify(body) }).catch(() => {});
+
+function layout() {
+  document.documentElement.style.setProperty("--w", w + "px");
+  if (window.desktop && window.desktop.timersSize) window.desktop.timersSize(12 + 5 * w + 70 + 40);
+}
+function draw() {
+  const g = last.game, t = TXT[ls("lang", "th") === "en" ? "en" : "th"];
+  if (!g || !last.timings) return;
+  const c = clockNow(), cd = last.enemyCd || { bb: [] }, heroes = g.foeHeroes || [null, null, null, null, null];
+  const bbCd = last.timings.buybackCooldown || 480, glCd = last.timings.glyphCooldown || 300;
+  const el = document.getElementById("slots");
+  if (el.children.length !== 5) el.innerHTML = [0, 1, 2, 3, 4].map(i => '<div class="slot" data-i="' + i + '"><img alt=""><b></b></div>').join("");
+  heroes.forEach((h, i) => {
+    const s = el.children[i], img = s.querySelector("img"), b = s.querySelector("b");
+    const src = h ? "/heroes/" + h.key + ".png" : "";
+    if (img.getAttribute("src") !== src) { if (src) img.setAttribute("src", src); else img.removeAttribute("src"); img.style.visibility = src ? "visible" : "hidden"; }
+    s.title = t.slot(h ? h.name : t.enemy + " " + (i + 1));
+    const used = cd.bb[i], left = used != null ? used + bbCd - c : null;
+    const on = left != null && left > 0, ready = left != null && left <= 0 && left > -20;
+    s.classList.toggle("on", on); s.classList.toggle("ready", ready);
+    b.className = ready ? "ready" : "";
+    b.textContent = on ? mmss(left) : ready ? "BB" : "";
+  });
+  const gl = cd.glyph != null ? cd.glyph + glCd - c : null, gt = document.getElementById("gt");
+  gt.textContent = gl != null && gl > 0 ? mmss(gl) : gl != null && gl > -20 ? "✓" : "";
+  gt.className = gl != null && gl <= 0 ? "ready" : "";
+  document.getElementById("glyph").title = t.glyph;
+  document.getElementById("minus").title = t.minus; document.getElementById("plus").title = t.plus;
+}
+setInterval(draw, 250);
+
+function onData() {
+  const g = last.game;
+  if (!!g !== live) { live = !!g; if (window.desktop && window.desktop.timersLive) window.desktop.timersLive(live); }
+  if (!g) return;
+  if (g.clock !== clockSeen) { clockSeen = g.clock; clockBase = g.clock; clockAt = performance.now(); }
+  // the enemy is on the left of Dota's top bar when they are Radiant, on the right when Dire: separate saved spots
+  if (g.foeSide && g.foeSide !== side) { side = g.foeSide; if (window.desktop && window.desktop.timersSide) window.desktop.timersSide(side); }
+  draw();
+}
+const es = new EventSource("/events");
+es.onmessage = e => { last = JSON.parse(e.data); onData(); };
+es.onerror = () => { last = {}; onData(); };
+
+document.getElementById("slots").addEventListener("click", e => { const s = e.target.closest(".slot"); if (s) send({ kind: "bb", slot: +s.dataset.i }); });
+document.getElementById("glyph").addEventListener("click", () => send({ kind: "glyph" }));
+document.getElementById("minus").addEventListener("click", () => { w = Math.max(40, w - 1); lsSet("timerSlotW", String(w)); layout(); });
+document.getElementById("plus").addEventListener("click", () => { w = Math.min(110, w + 1); lsSet("timerSlotW", String(w)); layout(); });
+if (window.desktop && window.desktop.onHotkey) window.desktop.onHotkey(k => {
+  if (k === "eglyph") send({ kind: "glyph" });
+  const m = /^ebb(\d)$/.exec(k); if (m) send({ kind: "bb", slot: +m[1] - 1 });
+});
+// click-through, except while the mouse is over the row
+if (window.desktop && window.desktop.timersMouse) {
+  const row = document.getElementById("row");
+  row.addEventListener("mouseenter", () => window.desktop.timersMouse(true));
+  row.addEventListener("mouseleave", () => window.desktop.timersMouse(false));
+}
+layout();
+</script>
+</body>
+</html>
