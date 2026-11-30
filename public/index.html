@@ -104,6 +104,18 @@
 
   /* in-game view */
   .view { display:flex; flex-direction:column; gap:12px; }
+  .mainr { font-size:11.5px; color:var(--accent); font-weight:600; margin-top:1px; }
+  .more { align-self:center; }
+  .prow { background:var(--panel); border:1px solid var(--line); border-radius:9px; padding:7px 8px; display:flex; flex-direction:column; gap:5px; margin-top:6px; }
+  .pp { display:flex; align-items:center; justify-content:space-between; font-size:12px; }
+  .ppicks { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .ppicks span { display:flex; flex-direction:column; gap:2px; font-size:10.5px; color:var(--muted); }
+  .ppicks img { width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:4px; }
+  .leads { display:grid; grid-template-columns:repeat(2,1fr); gap:4px 10px; margin-top:4px; }
+  .leads label, .prio label { display:flex; align-items:center; gap:6px; font-size:11.5px; }
+  .leads label span { flex:1; } .leads input { width:52px; background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:5px; padding:1px 4px; font:inherit; }
+  .prio { display:flex; flex-direction:column; gap:2px; margin-top:4px; } .prio label span { width:110px; flex:none; } .prio input { flex:1; accent-color:var(--accent); } .prio em { font-style:normal; width:34px; text-align:right; color:var(--text); }
+  select.mini { background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:5px; font:inherit; padding:1px 4px; }
   .alert { position:sticky; top:0; z-index:4; background:#2e1a22; border:1px solid var(--accent); color:var(--accent); border-radius:9px; padding:8px 10px; font-weight:700; font-size:15px; text-align:center; animation:pulse 1s ease-in-out infinite alternate; }
   .alert small { display:block; font-weight:400; font-size:11.5px; color:var(--text); }
   @keyframes pulse { from { box-shadow:0 0 0 0 #d5645f00; } to { box-shadow:0 0 0 4px #d5645f33; } }
@@ -186,9 +198,13 @@
   <label class="dk"><span data-i="opacity"></span><input type="range" id="opacity" min="40" max="100" step="5"><span id="opv"></span></label>
   <div class="row"><button class="tbtn" id="lang"></button><button class="pin on" id="pin" data-i="pin"></button><button class="tbtn" id="sound"></button></div>
   <div><span data-i="alertsFor"></span><div class="mutes" id="mutes"></div></div>
+  <div><span data-i="leadT"></span><div class="leads" id="leads"></div></div>
+  <label class="dk"><span data-i="nudgeT"></span><select id="nudge" class="mini"><option value="0"></option><option value="20">20 s</option><option value="30">30 s</option><option value="60">60 s</option></select></label>
+  <div><span data-i="prioT"></span><div class="prio" id="prio"></div></div>
+  <div class="note" data-i="hotkeysT"></div>
 </div>
 <div class="toast" id="toast" hidden></div>
-<nav class="nav" id="nav"><button data-v="draft" class="on"></button><button data-v="report"></button><button data-v="players"></button><button data-v="data"></button></nav>
+<nav class="nav" id="nav"><button data-v="draft" class="on"></button><button data-v="report"></button><button data-v="progress"></button><button data-v="players"></button><button data-v="data"></button></nav>
 <main>
  <div class="view" id="gameview" hidden>
   <div class="alert" id="alert" hidden></div>
@@ -207,6 +223,7 @@
     <div class="label"><span data-i="itemsT"></span></div>
     <div class="list" id="items"></div>
   </section>
+  <section id="ggoals" hidden></section>
  </div>
  <div class="view" id="draftview">
   <section class="board">
@@ -233,6 +250,8 @@
     <div class="tabs" id="tabs"><button data-tab="rec" class="on" data-i="rec"></button><button data-tab="avoid" data-i="avoid"></button></div>
   </section>
   <div class="list" id="list"></div>
+  <button class="tbtn more" id="morebtn" hidden></button>
+  <section id="party" hidden></section>
   <div class="legend" id="legend" hidden>
     <span><i style="background:var(--good)"></i><span data-i="lgc"></span></span><span><i style="background:var(--syn)"></i><span data-i="lgs"></span></span>
     <span><i style="background:var(--accent)"></i><span data-i="lgn"></span></span><span><i style="background:var(--bad)"></i><span data-i="lgw"></span></span>
@@ -240,6 +259,7 @@
   <div class="foot" id="foot"></div>
  </div>
  <div class="view" id="reportview" hidden></div>
+ <div class="view" id="progressview" hidden></div>
  <div class="view" id="playersview" hidden></div>
  <div class="view" id="dataview" hidden></div>
 </main>
@@ -268,7 +288,9 @@ const T = {
     median: v => `ค่ากลาง ${v}`, topP: p => `ดีกว่า ${p}%`,
     benchNote: "เทียบกับตัวเลขตอนจบเกมของคนเล่นฮีโร่นี้ (OpenDota) — ช่วงต้นเกมตัวเลขจะต่ำกว่าเป็นปกติ",
     obj: { bounty: "Bounty rune", water: "Water rune", power: "Power rune", wisdom: "Shrine of Wisdom (XP)", lotus: "Lotus", tormentor: "Tormentor เกิด",
-      night: "เข้ากลางคืน", day: "เข้ากลางวัน", roshMove: "Roshan ย้ายรัง", aegis: "Aegis หมดอายุ", roshMin: "Roshan อาจเกิดแล้ว", roshMax: "Roshan เกิดแน่นอน", tormRe: "Tormentor เกิดใหม่", daynight: "กลางวัน/กลางคืน" },
+      night: "เข้ากลางคืน", day: "เข้ากลางวัน", roshMove: "Roshan ย้ายรัง", aegis: "Aegis หมดอายุ", roshMin: "Roshan อาจเกิดแล้ว", roshMax: "Roshan เกิดแน่นอน", tormRe: "Tormentor เกิดใหม่", daynight: "กลางวัน/กลางคืน",
+      stack: "Stack (ซัพ)", tp: "ไม่มี TP", bb: "เงิน buyback", ward: "วอร์ดค้าง", stash: "ของใน stash", neutral: "ช่อง neutral", unrel: "ทอง unreliable",
+      lowhp: "เลือดน้อย", dispel: "แก้ silence/disarm", building: "ป้อมโดนตี", skill: "สกิลที่ควรอัป", aegisAlly: "Aegis ทีมเรา", aegisEnemy: "Aegis ศัตรู" },
     roshBtn: "Roshan ตายตอนนี้", roshOn: "ล้างเวลา Roshan", tormBtn: "Tormentor ตายตอนนี้", tormOn: "ล้างเวลา Tormentor",
     who: { core: "สำหรับ core", sup: "สำหรับ support", any: "" },
     trait: { evasion: h => `${h} หลบการตี`, passive: h => `ปิด passive ของ ${h}`, heal: h => `ลดฮีล/regen ของ ${h}`, invis: h => `${h} ล่องหน`,
@@ -277,6 +299,14 @@ const T = {
     mine: (g, w) => `คุณ: ${g} เกม · ชนะ ${w}%`, never: "คุณยังไม่เคยเล่นตัวนี้", few: n => `คุณเล่นตัวนี้แค่ ${n} เกม`, usual: v => `คุณปกติ ${v}`,
     noEnemy: "เกมนี้แอปไม่ได้อ่านดราฟ เลยไม่รู้ว่าฝั่งตรงข้ามเป็นตัวอะไร", noItems: "ไม่มีไอเทมแก้ทางที่ชัดเจนเพิ่มแล้ว",
     needRestart: "ยังมองไม่เห็นไอเทมที่คุณมี — ปิดแล้วเปิด Dota ใหม่หนึ่งครั้ง",
+    main: { counter: (h, v, n) => `★ ชนะทาง ${h} ${v}` + (n > 1 ? ` (และอีก ${n - 1} ตัว)` : ""), synergy: (h, v) => `★ เข้ากับ ${h} ${v}`, winrate: v => `★ winrate สูงในแพตช์นี้ ${v}`,
+      pos: v => `★ คนเล่นตำแหน่งนี้บ่อย (${v}%)`, pool: (g, w) => `★ ฮีโร่ของคุณ: ${g} เกม ชนะ ${w}%`, need: r => `★ ทีมยังขาด${r}` },
+    moreBtn: n => `ดูเพิ่มอีก ${n} ตัว`, lessBtn: "ดูน้อยลง", partyT: "แนะนำให้เพื่อนที่ยังไม่เลือก", partyPos: (p, n) => `ตำแหน่ง ${p} · ช่องที่ ${n}`, copyAll: "คัดลอก",
+    partyCopied: "คัดลอกแล้ว — วางในแชทให้เพื่อนได้เลย",
+    leadT: "เตือนล่วงหน้ากี่วินาที", nudgeT: "เตือนให้ดูแผนที่ทุก", nudgeOff: "ไม่เตือน", prioT: "ให้น้ำหนักตอนแนะนำฮีโร่",
+    prio: { counter: "ชนะทางศัตรู", synergy: "เข้ากับเพื่อน", winrate: "winrate แพตช์นี้", pos: "ตรงตำแหน่ง", pool: "ฮีโร่ที่คุณเล่น" },
+    hotkeysT: "ปุ่มลัด: Ctrl+Alt+1–5 เปลี่ยนตำแหน่ง · Ctrl+Alt+0 อ่านจากจอ · Ctrl+Alt+I เปิด/ปิดคำแนะนำไอเทมในเกม",
+    posSet: p => `ตำแหน่ง: ${p}`, goalsT: "เป้าหมายเกมนี้",
   },
   en: {
     pin: "📌 Always on top", opacity: "Opacity", copyTip: "Click to copy the hero name",
@@ -300,7 +330,9 @@ const T = {
     median: v => `median ${v}`, topP: p => `beats ${p}%`,
     benchNote: "Compared with end-of-game numbers for this hero (OpenDota) — early-game numbers are normally lower",
     obj: { bounty: "Bounty runes", water: "Water runes", power: "Power rune", wisdom: "Shrine of Wisdom (XP)", lotus: "Lotus", tormentor: "Tormentor spawns",
-      night: "Night falls", day: "Day breaks", roshMove: "Roshan changes pit", aegis: "Aegis expires", roshMin: "Roshan may be back", roshMax: "Roshan is up for sure", tormRe: "Tormentor respawns", daynight: "Day / night" },
+      night: "Night falls", day: "Day breaks", roshMove: "Roshan changes pit", aegis: "Aegis expires", roshMin: "Roshan may be back", roshMax: "Roshan is up for sure", tormRe: "Tormentor respawns", daynight: "Day / night",
+      stack: "Stacking (supports)", tp: "No TP", bb: "Buyback gold", ward: "Unplaced ward", stash: "Items in stash", neutral: "Neutral slot", unrel: "Unreliable gold",
+      lowhp: "Low HP", dispel: "Remove silence/disarm", building: "Tower under attack", skill: "Skill to level", aegisAlly: "Our Aegis", aegisEnemy: "Enemy Aegis" },
     roshBtn: "Roshan died now", roshOn: "Clear Roshan timer", tormBtn: "Tormentor died now", tormOn: "Clear Tormentor timer",
     who: { core: "for cores", sup: "for supports", any: "" },
     trait: { evasion: h => `${h} has evasion`, passive: h => `Breaks ${h}'s passive`, heal: h => `Cuts ${h}'s healing`, invis: h => `${h} goes invisible`,
@@ -309,6 +341,14 @@ const T = {
     mine: (g, w) => `You: ${g} games · ${w}% won`, never: "You have never played this hero", few: n => `You have only ${n} games on it`, usual: v => `you usually ${v}`,
     noEnemy: "The draft was not read this game, so the enemy heroes are unknown", noItems: "No more clear counter items",
     needRestart: "Can't see your items yet — restart Dota once",
+    main: { counter: (h, v, n) => `★ Counters ${h} ${v}` + (n > 1 ? ` (+${n - 1} more)` : ""), synergy: (h, v) => `★ Works with ${h} ${v}`, winrate: v => `★ Strong this patch: ${v} winrate`,
+      pos: v => `★ Often played in this position (${v}%)`, pool: (g, w) => `★ Your hero: ${g} games, ${w}% won`, need: r => `★ Team needs ${r}` },
+    moreBtn: n => `Show ${n} more`, lessBtn: "Show fewer", partyT: "For teammates who haven't picked", partyPos: (p, n) => `Position ${p} · slot ${n}`, copyAll: "Copy",
+    partyCopied: "Copied — paste it in chat for your team",
+    leadT: "Warn me this many seconds before", nudgeT: "Remind me to check the map every", nudgeOff: "Off", prioT: "What matters most in hero suggestions",
+    prio: { counter: "Counters", synergy: "Synergy", winrate: "Patch winrate", pos: "Position fit", pool: "Your heroes" },
+    hotkeysT: "Hotkeys: Ctrl+Alt+1–5 set your position · Ctrl+Alt+0 read it from the screen · Ctrl+Alt+I item hints in game",
+    posSet: p => `Position: ${p}`, goalsT: "Goals this game",
   },
 };
 const store = { get: (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
@@ -327,6 +367,12 @@ function chip(r) {
     : r.t === "need" ? ["n", t.need(t.role[r.role] || r.role)] : r.t === "weak" ? ["w", t.weak(r.hero, pct(r.v))] : r.t === "me" ? ["m", t.mine(r.g, r.w)] : r.t === "never" ? ["w", t.never] : r.t === "few" ? ["w", t.few(r.n)] : ["w", t.cores(r.n)];
   return `<span class="chip ${cls}">${esc(text)}</span>`;
 }
+function mainText(m) {
+  const t = T[lang], M = t.main;
+  return m.t === "counter" ? M.counter(m.hero, pct(m.v), m.n) : m.t === "synergy" ? M.synergy(m.hero, pct(m.v)) : m.t === "winrate" ? M.winrate((m.v * 100).toFixed(1) + "%")
+    : m.t === "pos" ? M.pos(Math.round(m.v * 100)) : m.t === "pool" ? M.pool(m.g, m.w) : m.t === "need" ? M.need(t.role[m.role] || m.role) : "";
+}
+let showAll = false;
 function card(h, i, bad) {
   const t = T[lang];
   const mineChip = h.me && h.me.games >= 5 ? [chip({ t: "me", g: h.me.games, w: Math.round(h.me.win / h.me.games * 100) })] : [];
@@ -334,7 +380,7 @@ function card(h, i, bad) {
   const share = h.posShare != null ? t.share(Math.round(h.posShare * 100)) : "";
   return `<div class="card ${!bad && i === 0 ? "top" : ""}" data-name="${esc(h.name)}" title="${esc(t.copyTip)}">
     <div class="pic"><img src="/heroes/${h.key}.png" alt=""><span class="rank">${i + 1}</span></div>
-    <div><div class="name">${esc(h.name)}</div><div class="meta">${t.winrate} ${(h.winrate * 100).toFixed(1)}%${share}</div></div>
+    <div><div class="name">${esc(h.name)}</div>${!bad && h.main ? `<div class="mainr">${esc(mainText(h.main))}</div>` : ""}<div class="meta">${t.winrate} ${(h.winrate * 100).toFixed(1)}%${share}</div></div>
     <div class="score ${h.score >= 0 ? "pos" : "neg"}">${h.score >= 0 ? "+" : ""}${h.score.toFixed(1)}<small>${t.score}</small></div><div class="chips">${chips.join("")}</div></div>`;
 }
 
@@ -360,6 +406,7 @@ function render() {
   document.getElementById("draftview").hidden = inGame || view !== "draft";
   document.getElementById("sound").textContent = soundOn ? t.soundOn : t.soundOff;
   document.getElementById("mutes").innerHTML = MUTABLE.map(id => `<button data-id="${id}" class="${muted.has(id) ? "" : "on"}">${esc(t.obj[id])}</button>`).join("");
+  drawSettings();
   const st = document.getElementById("status");
   if (inGame) { st.classList.toggle("live", connected); st.lastElementChild.textContent = connected ? t.stGame : t.stOff; renderGame(); tick(); return; }
   st.classList.toggle("live", connected && capturing);
@@ -397,13 +444,59 @@ function render() {
   needs.hidden = !a.missingRoles.length;
   needs.innerHTML = esc(t.needs) + " " + a.missingRoles.map(r => `<span>${esc(t.role[r] || r)}</span>`).join("");
   const rows = tab === "rec" ? a.recommend : a.avoid;
-  list.innerHTML = rows.map((h, i) => card(h, i, tab === "avoid")).join("") || `<div class="empty">${tab === "rec" ? t.none : t.noavoid}</div>`;
+  const shown = showAll ? rows : rows.slice(0, 5);
+  list.innerHTML = shown.map((h, i) => card(h, i, tab === "avoid")).join("") || `<div class="empty">${tab === "rec" ? t.none : t.noavoid}</div>`;
+  const mb = document.getElementById("morebtn");
+  mb.hidden = rows.length <= 5; mb.textContent = showAll ? t.lessBtn : t.moreBtn(rows.length - 5);
+  // teammates who have not picked yet (shown once you have picked)
+  const party = last.advice && last.advice.party && last.advice.party[us];
+  const myPicked = draft && mySlot != null && draft[us][mySlot] && draft[us][mySlot].state === "picked";
+  const pe = document.getElementById("party");
+  const prow = (party || []).filter(p => p.slot !== mySlot && p.picks.length);
+  pe.hidden = !(myPicked && prow.length);
+  if (!pe.hidden) pe.innerHTML = `<div class="label"><span>${esc(t.partyT)}</span></div>` + prow.map(p => `<div class="prow"><div class="pp"><b>${esc(t.partyPos(p.pos, p.slot + 1))}</b>
+      <button class="tbtn" data-copy="${esc(t.pos[p.pos].split(" (")[0] + ": " + p.picks.map(x => x.name).join(" / "))}">${esc(t.copyAll)}</button></div>
+      <div class="ppicks">${p.picks.map(x => `<span title="${esc(x.main ? mainText(x.main) : "")}"><img src="/heroes/${x.key}.png" alt=""><small>${esc(x.name)}</small></span>`).join("")}</div></div>`).join("");
   const d = x => new Date(x * 1000).toLocaleDateString(t.locale, { day: "numeric", month: "short" });
   document.getElementById("foot").textContent = t.foot(a.sample.matches.toLocaleString(), d(a.sample.from), d(a.sample.to));
 }
 
 // ---------- in-game view ----------
-const MUTABLE = ["bounty", "water", "power", "wisdom", "lotus", "tormentor", "daynight"];
+const MUTABLE = ["bounty", "water", "power", "wisdom", "lotus", "tormentor", "daynight", "stack", "tp", "bb", "ward", "stash", "neutral", "unrel", "lowhp", "dispel", "building", "skill"];
+const LEADS = ["bounty", "water", "power", "wisdom", "lotus", "tormentor", "daynight", "stack"];
+let leadsDrawn = false, prioDrawn = false;
+function drawSettings() {
+  const t = T[lang];
+  if (!leadsDrawn || document.getElementById("leads").dataset.lang !== lang) {
+    const tm = last.timings;
+    if (tm) {
+      const def = id => (tm.events.find(e => e.id === id) || {}).lead || 20;
+      const el = document.getElementById("leads");
+      el.dataset.lang = lang;
+      el.innerHTML = LEADS.map(id => `<label><span>${esc(t.obj[id])}</span><input type="number" min="0" max="120" data-lead="${id}" value="${esc(store.get("lead:" + id, String(def(id))))}"></label>`).join("");
+      leadsDrawn = true;
+    }
+  }
+  const nd = document.getElementById("nudge");
+  nd.options[0].textContent = t.nudgeOff; nd.value = store.get("mapNudge", "0");
+  const pr = document.getElementById("prio");
+  if (!prioDrawn || pr.dataset.lang !== lang) {
+    const w = (last.prefs && last.prefs.weights) || {};
+    pr.dataset.lang = lang;
+    pr.innerHTML = Object.keys(t.prio).map(k => `<label><span>${esc(t.prio[k])}</span><input type="range" min="0" max="2" step="0.5" data-w="${k}" value="${w[k] ?? 1}"><em>${(w[k] ?? 1).toFixed(1)}×</em></label>`).join("");
+    prioDrawn = !!last.prefs;
+  }
+}
+document.getElementById("leads").addEventListener("change", e => { const i = e.target.closest("input[data-lead]"); if (i) store.set("lead:" + i.dataset.lead, String(Math.max(0, Math.min(120, +i.value || 0)))); });
+document.getElementById("nudge").addEventListener("change", e => store.set("mapNudge", e.target.value));
+document.getElementById("prio").addEventListener("input", e => {
+  const i = e.target.closest("input[data-w]"); if (!i) return;
+  i.nextElementSibling.textContent = (+i.value).toFixed(1) + "×";
+  const weights = {};
+  document.querySelectorAll("#prio input[data-w]").forEach(x => { weights[x.dataset.w] = +x.value; });
+  clearTimeout(drawSettings.tm);
+  drawSettings.tm = setTimeout(() => fetch("/prefs", { method: "POST", body: JSON.stringify({ weights }) }).catch(() => {}), 250);
+});
 let curPos = 0, clockBase = 0, clockAt = 0, clockSeen = null;
 let soundOn = store.get("sound", "1") === "1";
 const muted = new Set(store.get("muted", "").split(",").filter(Boolean));
@@ -462,6 +555,9 @@ function renderGame() {
         <div class="name">${esc(i.name)}<span class="who">${esc(t.who[i.who])}</span></div>
         <div class="chips">${i.reasons.map(r => `<span class="chip c">${esc(t.trait[r.trait](r.heroes.join(", ")))}</span>`).join("")}</div></div>`).join("")
       || `<div class="empty">${esc(t.noItems)}</div>`) + note;
+  const ge = document.getElementById("ggoals"), gl = g.goals || [];
+  ge.hidden = !gl.length;
+  if (gl.length && typeof goalLine === "function") ge.innerHTML = `<div class="label"><span>${esc(t.goalsT)}</span></div>` + gl.map(x => goalLine(x, false)).join("");
   const rb = document.getElementById("roshBtn"), tb = document.getElementById("tormBtn");
   rb.textContent = rosh != null ? t.roshOn : t.roshBtn; rb.classList.toggle("on", rosh != null);
   tb.textContent = torm != null ? t.tormOn : t.tormBtn; tb.classList.toggle("on", torm != null);
@@ -480,12 +576,14 @@ function upcoming(c) {
     if (ev.id === "tormentor" && torm != null) continue;
     let label = t.obj[ev.id];
     if (ev.id === "daynight") label = t.obj[(at / ev.every) % 2 === 1 ? "night" : "day"] + (at >= 900 ? " · " + t.obj.roshMove : "");
-    out.push({ id: ev.id, key: ev.id + at, t: at, lead: ev.lead, label });
+    if (ev.id === "stack" && !((last.myPos || curPos) >= 4)) continue;
+    out.push({ id: ev.id, key: ev.id + at, t: at, lead: +store.get("lead:" + ev.id, String(ev.lead)), label });
   }
   if (rosh != null) {
     const r = tm.roshan;
+    const ag = last.manual && last.manual.aegisTeam;
     for (const [id, at] of [["aegis", rosh + r.aegis], ["roshMin", rosh + r.respawnMin], ["roshMax", rosh + r.respawnMax]])
-      if (at > c - 5) out.push({ id, key: id + at, t: at, lead: 30, label: t.obj[id] });
+      if (at > c - 5) out.push({ id, key: id + at, t: at, lead: 30, label: t.obj[id] + (id === "aegis" && ag ? " · " + t.obj[ag === "ally" ? "aegisAlly" : "aegisEnemy"] : "") });
   }
   if (torm != null && torm + tm.tormentorRespawn > c - 5) out.push({ id: "tormRe", key: "tormRe" + torm, t: torm + tm.tormentorRespawn, lead: 60, label: t.obj.tormRe });
   return out.sort((a, b) => a.t - b.t);
@@ -530,13 +628,30 @@ document.getElementById("mutes").addEventListener("click", e => {
   store.set("muted", [...muted].join(",")); render();
 });
 
-document.getElementById("seg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { posPref = b.dataset.pos; render(); } });
+const sendPos = () => fetch("/prefs", { method: "POST", body: JSON.stringify({ pos: posPref === "auto" ? 0 : +posPref }) }).catch(() => {});
+document.getElementById("seg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { posPref = b.dataset.pos; sendPos(); render(); } });
+document.getElementById("morebtn").addEventListener("click", () => { showAll = !showAll; render(); });
+document.getElementById("party").addEventListener("click", e => {
+  const b = e.target.closest("button[data-copy]"); if (!b) return;
+  if (window.desktop) window.desktop.copy(b.dataset.copy); else if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.copy).catch(() => {});
+  showToast(T[lang].partyCopied);
+});
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg; el.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 2500);
+}
+if (window.desktop && window.desktop.onHotkey) window.desktop.onHotkey(k => {
+  const m = /^pos(\d)$/.exec(k); if (!m) return;
+  posPref = m[1] === "0" ? "auto" : m[1]; sendPos(); render();
+  showToast(T[lang].posSet(posPref === "auto" ? T[lang].fromscreen : T[lang].pos[posPref]));
+});
 document.getElementById("tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { tab = b.dataset.tab; render(); } });
 document.querySelector(".board").addEventListener("click", e => { const b = e.target.closest("button[data-side]"); if (b) { sidePref = b.dataset.side; render(); } });
 document.getElementById("lang").addEventListener("click", () => { lang = lang === "th" ? "en" : "th"; store.set("lang", lang); render(); });
 
 // click a suggestion: copy the hero name (the player still picks and locks in the game themself)
-let toastTimer = null;
+var toastTimer = null;
 document.getElementById("list").addEventListener("click", e => {
   const c = e.target.closest(".card"); if (!c) return;
   const name = c.dataset.name;
@@ -731,6 +846,7 @@ function setView(v) {
   view = v;
   if (v === "report") { newReport = false; loadReport(); }
   if (v === "players") loadPlayers();
+  if (v === "progress" && typeof loadProgress === "function") loadProgress();
   render(); renderExtra();
 }
 document.getElementById("nav").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setView(b.dataset.v); });
@@ -828,6 +944,9 @@ function renderExtra() {
   rv.hidden = view !== "report"; pv.hidden = view !== "players"; dv.hidden = view !== "data";
   const db = document.querySelector('#nav button[data-v="data"]'); if (last.data && last.data.running) db.textContent += " ⟳";
   if (view === "data") { const h = dataHtml(r); if (h !== extraHtml.data) { extraHtml.data = h; dv.innerHTML = h; } }
+  const gv = document.getElementById("progressview");
+  gv.hidden = view !== "progress";
+  if (view === "progress" && typeof progressHtml === "function") { const h = progressHtml(r); if (h !== extraHtml.progress) { extraHtml.progress = h; gv.innerHTML = h; } }
   // only touch the DOM when something changed (keeps the dropdown and search box usable)
   if (view === "report") { const h = reportHtml(r); if (h !== extraHtml.report) { extraHtml.report = h; rv.innerHTML = h; } }
   if (view === "players") { const h = playersHtml(r); if (h !== extraHtml.players) { extraHtml.players = h; pv.innerHTML = h; } }
@@ -850,6 +969,7 @@ function reportHtml(r) {
       return `<tr><td>${esc(r.stat[s.k])}</td><td><b>${(s.v || 0).toLocaleString()}</b></td><td>${s.mine == null ? "–" : `<span class="${better ? "up" : "down"}">${s.mine.toLocaleString()}</span>`}</td>
         <td>${s.pct == null ? "–" : `<div class="pbar"><i style="width:${s.pct}%"></i></div><small class="meta">${esc(r.beat(s.pct))}</small>`}</td></tr>`; }).join("")}</table>
     <div class="note">${esc(r.baseN(d.baseN))}</div></section>`;
+  if (typeof reportExtra === "function") h += reportExtra(r, d);
   if (d.notes.length) h += `<section class="panel"><div class="label">${esc(r.notesT)}</div><ul class="notes">${d.notes.map(n => {
     const good = /Up|Early|top|Won/.test(n.t), bad = !good && /Down|Late|low|Lost|Deaths|killed|more/.test(n.t);
     return `<li class="${good ? "good" : bad ? "bad" : ""}">${esc(r.note[n.t] ? r.note[n.t](n) : n.t)}</li>`; }).join("")}</ul></section>`;
@@ -946,5 +1066,281 @@ document.getElementById("lang").addEventListener("click", () => { renderExtra();
 renderExtra();
 </script>
 
+<script>
+// ---------- tabs ----------
+R.th.tabs = { draft: "ดราฟ/ในเกม", report: "รายงาน", progress: "พัฒนาการ", players: "ผู้เล่น", data: "ข้อมูล" };
+R.en.tabs = { draft: "Draft / game", report: "Report", progress: "Progress", players: "Players", data: "Data" };
+Object.assign(R.th, {
+  gradeT: "เกรด (เทียบคนที่เล่นฮีโร่นี้)", gk: { gold: "ทอง", xp: "XP", lh: "Last hit", dmg: "ดาเมจ" }, beatP: p => "ดีกว่า " + p + "%",
+  workT: "สิ่งที่ควรฝึกเกมหน้า",
+  work: {
+    lh10: w => "Last hit นาที 10 ได้ " + w.v + " — คนแรงค์เดียวกันตำแหน่งนี้ได้ราว " + w.target + " (25% บนได้ " + w.top + ") ลองตั้งเป้าที่ " + w.target,
+    earlyDeaths: w => "ตายก่อนนาที 10 ไป " + w.v + " ครั้ง — ช่วงเลนเล่นปลอดภัยขึ้น ถอยเมื่อศัตรูหายจากแผนที่",
+    useItems: (w, it) => w.v + " ครั้งที่ตายตอน " + it + " ยังกดได้ — กดให้เร็วขึ้นตอนโดนบุก",
+    deep: w => "ตาย " + w.v + " จาก " + w.of + " ครั้งในฝั่งศัตรูหรือตอนอยู่คนเดียว — ฟาร์มในที่ปลอดภัยหรือไปกับทีม",
+    tp: w => "ตายตอนไม่มี TP " + w.v + " ครั้ง — พก TP ไว้ตลอด",
+    spend: w => "ทอง unreliable หายไปตอนตายรวม " + w.v.toLocaleString() + " — ใช้ทองก่อนเข้าไฟต์",
+    farm: w => "ฟาร์มได้เกรด " + w.g + " (ดีกว่าแค่ " + w.pct + "% ของคนเล่นตัวนี้) — ตัดครีปต่อเนื่อง ฟาร์มป่าระหว่างรอไฟต์",
+    fight: w => "ดาเมจใส่ฮีโร่ได้เกรด " + w.g + " — ฟาร์มดีแล้ว ลองเข้าไฟต์กับทีมให้มากขึ้น",
+    item: (w, it) => it + " ช้ากว่าปกติ (" + mm(w.time) + " ปกติ " + mm(w.usual) + ")",
+    deaths: w => "ตาย " + w.v + " ครั้ง ปกติคุณตายราว " + w.mine + " — ดูเหตุผลในส่วน \"การตาย\"",
+  },
+  workNone: "เกมนี้ไม่มีเรื่องที่ต้องรีบแก้ — เล่นแบบนี้ต่อ",
+  goalsResT: "เป้าหมายเกมนี้",
+  goal: { lh10: v => "Last hit นาที 10 อย่างน้อย " + v, deaths: v => "ตายไม่เกิน " + v + " ครั้ง", early: v => "ตายก่อนนาที 10 ไม่เกิน " + v + " ครั้ง", gpm: v => "GPM อย่างน้อย " + v,
+    item: (v, it) => (it || "ไอเทม") + " ก่อน " + mm(v), tp: v => "พก TP อย่างน้อย " + v + "% ของเวลา" },
+  goalNow: { lh10: n => "ได้ " + n, deaths: n => "ตาย " + n, early: n => "ตาย " + n, gpm: n => "ได้ " + n, item: n => n == null ? "ยังไม่มี" : "ได้ตอน " + mm(n), tp: n => n == null ? "–" : n + "%" },
+  econT: "ทองที่หาได้ตามเวลา (นาที)", econYou: "คุณ", econUsual: "คุณปกติ", econRank: "แรงค์เดียวกัน", srcT: "ทองมาจาก",
+  src: { creep: "ครีป", hero: "ฆ่าฮีโร่", income: "รายได้ตามเวลา", shared: "แชร์ทีม" },
+  rankT: "Last hit เทียบคนแรงค์เดียวกัน", rankSub: (m, p, n) => m + " · ตำแหน่ง " + p + " · " + n + " เกม", rankTop: "25% บน", rankMed: "ค่ากลาง", rankYou: "คุณ",
+  rankWait: "ยังเก็บข้อมูลคนแรงค์เดียวกันไม่พอ — แอปเก็บเพิ่มทุกวัน", anyRank: "ทุกแรงค์",
+  deathT: "การตาย", deathSub: n => n + " ครั้ง · ตัวเลขบนแผนที่คือที่ที่ตาย (โดยประมาณ)", killedBy: h => "โดน " + h, fightT: (a, e) => "ไฟต์ " + a + " ต่อ " + e,
+  area: { base: "ในฐาน", river: "แม่น้ำ", mid: "เลนกลาง", top: "เลนบน", bot: "เลนล่าง", jungle: "ป่า" }, own: "ฝั่งเรา", enemySide: "ฝั่งศัตรู",
+  why: { secs: v => "เลือดหมดใน " + v + " วิ", stun: "โดนสตันตอนตาย", hex: "โดน hex ตอนตาย", silence: "โดน silence ตอนตาย", noTp: "ไม่มี TP", unrel: v => "ทอง unreliable " + v },
+  fix: { useItem: it => it + " ยังกดได้ — กดก่อนเลือดหมด", buy: it => "โดนคุมจนตาย — " + it + " ช่วยได้", alone: "อยู่คนเดียวเจอศัตรู 3 ตัวขึ้นไป — อยู่ใกล้ทีม",
+    deep: "ตายในฝั่งศัตรู — ไปตอนมีวิชั่นหรือไปกับทีม", burst: "เลือดหมดเร็วมาก — ยืนให้ห่างขึ้นหรือซื้อของกันตาย", tp: "ไม่มี TP — พกไว้หนีหรือกลับฐาน", spend: v => "ใช้ทอง " + v + " ก่อนเข้าไฟต์" },
+  noLive: "เกมนี้แอปไม่ได้ดูสด เลยไม่มีตำแหน่งและเหตุผลที่ตาย — เปิดแอปไว้ตอนเล่นเพื่อให้มีครบ",
+  progT: { goals: "เป้าหมายของคุณ (สูงสุด 3)", add: "+ เพิ่มเป้าหมาย", save: "บันทึก", saved: "บันทึกแล้ว — ใช้ตั้งแต่เกมหน้า", remove: "ลบ", history: "ผลเป้าหมาย 10 เกมล่าสุด",
+    trends: "แนวโน้มของคุณ", none: "ยังมีข้อมูลไม่พอ — เล่นอีกสักหน่อยโดยเปิดแอปไว้", from: (n, l, rp) => "จาก " + n + " เกมล่าสุด · รายงาน " + rp + " เกม · แอปดูสด " + l + " เกม", noHistory: "ยังไม่มีเกมที่ตั้งเป้าไว้" },
+  gtype: { lh10: "Last hit นาที 10 อย่างน้อย", deaths: "ตายไม่เกิน (ครั้ง)", early: "ตายก่อนนาที 10 ไม่เกิน", gpm: "GPM อย่างน้อย", item: "ได้ไอเทมก่อนเวลา", tp: "พก TP (% ของเวลา)" },
+  card: {
+    form: c => "ชนะ " + c.w + " จาก " + c.n + " เกมล่าสุด" + (c.prevN ? " (10 เกมก่อนหน้า " + c.prevW + "/" + c.prevN + ")" : ""),
+    deaths: c => "ตายเฉลี่ย " + c.now + " ครั้งต่อเกม (10 เกมก่อนหน้า " + c.before + ")",
+    gpm: c => "GPM เฉลี่ย " + c.now + " (10 เกมก่อนหน้า " + c.before + ")",
+    long: c => "เกมยาวเกิน 45 นาที ชนะ " + c.w + "/" + c.n + (c.sn ? " · เกมสั้นกว่า 30 นาที ชนะ " + c.sw + "/" + c.sn : ""),
+    heroes: c => "ชนะบ่อยสุดกับ " + c.best.name + " " + c.best.w + "/" + c.best.n + " · น้อยสุดกับ " + c.worst.name + " " + c.worst.w + "/" + c.worst.n,
+    where: c => "ตายบ่อยสุดที่" + whereText(c.k) + " (" + c.v + " จาก " + c.n + " ครั้ง)",
+    unused: c => c.v + " จาก " + c.n + " ครั้งที่ตาย ยังมีไอเทมช่วยชีวิตที่กดได้",
+    noTp: c => c.v + " จาก " + c.n + " ครั้งที่ตาย ไม่มี TP",
+    early: c => "ตายก่อนนาที 10 เฉลี่ย " + c.v + " ครั้งต่อเกม (" + c.games + " เกมที่แอปดูสด)",
+    lanes: c => "ชนะเลน " + c.won + " แพ้เลน " + c.lost + " จาก " + c.n + " เกม",
+    lh10: c => "Last hit นาที 10 ช่วงหลังเฉลี่ย " + c.now + " (ช่วงก่อน " + c.before + ")",
+    itemsLate: c => "ไอเทมหลักช้ากว่าปกติใน " + c.v + " จาก " + c.n + " เกม",
+    repeat: c => "เรื่องที่ขึ้นใน \"สิ่งที่ควรฝึก\" บ่อยสุด: " + (R.th.workName[c.t] || c.t) + " (" + c.v + " จาก " + c.n + " เกม)",
+  },
+  workName: { lh10: "last hit ช่วงเลน", earlyDeaths: "ตายช่วงต้นเกม", useItems: "ไม่ได้กดไอเทม", deep: "ตายในฝั่งศัตรู", tp: "ไม่พก TP", spend: "ไม่ใช้ทอง", farm: "ฟาร์ม", fight: "เข้าไฟต์", item: "ไอเทมช้า", deaths: "ตายบ่อย" },
+  whereK: { base: "ในฐาน", own: "ฝั่งเรา", enemy: "ฝั่งศัตรู" },
+});
+Object.assign(R.en, {
+  gradeT: "Grades (vs players on this hero)", gk: { gold: "Gold", xp: "XP", lh: "Last hits", dmg: "Damage" }, beatP: p => "beats " + p + "%",
+  workT: "What to work on next game",
+  work: {
+    lh10: w => w.v + " last hits at 10:00 — players of your rank in this position get about " + w.target + " (top 25%: " + w.top + "). Aim for " + w.target + ".",
+    earlyDeaths: w => "Died " + w.v + " times before 10:00 — play the lane safer and back off when enemies go missing",
+    useItems: (w, it) => w.v + " deaths with " + it + " still ready — press it earlier when you get jumped",
+    deep: w => w.v + " of " + w.of + " deaths on the enemy side or alone — farm safer areas or move with your team",
+    tp: w => "Died " + w.v + " times without a TP — always carry one",
+    spend: w => w.v.toLocaleString() + " unreliable gold lost on death — spend it before fights",
+    farm: w => "Farm grade " + w.g + " (beats only " + w.pct + "% on this hero) — keep last-hitting, farm the jungle between fights",
+    fight: w => "Hero damage grade " + w.g + " — the farm was fine, join more fights with your team",
+    item: (w, it) => it + " later than usual (" + mm(w.time) + ", usually " + mm(w.usual) + ")",
+    deaths: w => "Died " + w.v + " times, you usually die about " + w.mine + " — see why under \"Deaths\"",
+  },
+  workNone: "Nothing urgent to fix from this game — keep playing like this",
+  goalsResT: "Goals this game",
+  goal: { lh10: v => "At least " + v + " last hits at 10:00", deaths: v => "Die " + v + " times or fewer", early: v => "At most " + v + " deaths before 10:00", gpm: v => "At least " + v + " GPM",
+    item: (v, it) => (it || "Item") + " before " + mm(v), tp: v => "Carry a TP " + v + "% of the time" },
+  goalNow: { lh10: n => "got " + n, deaths: n => n + " deaths", early: n => n + " deaths", gpm: n => "got " + n, item: n => n == null ? "not yet" : "at " + mm(n), tp: n => n == null ? "–" : n + "%" },
+  econT: "Gold earned over time (minutes)", econYou: "You", econUsual: "Your usual", econRank: "Your rank", srcT: "Gold came from",
+  src: { creep: "Creeps", hero: "Hero kills", income: "Passive", shared: "Shared" },
+  rankT: "Last hits vs players of your rank", rankSub: (m, p, n) => m + " · position " + p + " · " + n + " games", rankTop: "Top 25%", rankMed: "Median", rankYou: "You",
+  rankWait: "Not enough games of your rank yet — the app collects more every day", anyRank: "all ranks",
+  deathT: "Deaths", deathSub: n => n + " deaths · numbers on the map show where (roughly)", killedBy: h => "by " + h, fightT: (a, e) => a + "v" + e + " fight",
+  area: { base: "base", river: "river", mid: "mid lane", top: "top lane", bot: "bottom lane", jungle: "jungle" }, own: "your", enemySide: "enemy",
+  why: { secs: v => "dead in " + v + " s", stun: "stunned when you died", hex: "hexed when you died", silence: "silenced when you died", noTp: "no TP", unrel: v => v + " unreliable gold" },
+  fix: { useItem: it => it + " was ready — press it before your HP is gone", buy: it => "Disabled until dead — " + it + " would help", alone: "Alone against 3+ enemies — stay near your team",
+    deep: "Died on the enemy side — go there with vision or with your team", burst: "Went down very fast — keep more distance or buy a defensive item", tp: "No TP — carry one to escape or go home", spend: v => "Spend your " + v + " gold before fights" },
+  noLive: "The app wasn't watching this game live, so there are no death spots or reasons — keep it open while you play",
+  progT: { goals: "Your goals (up to 3)", add: "+ Add a goal", save: "Save", saved: "Saved — used from your next game", remove: "Remove", history: "Goal results, last 10 games",
+    trends: "Your trends", none: "Not enough data yet — play a few more games with the app open", from: (n, l, rp) => "From your last " + n + " games · " + rp + " reports · " + l + " watched live", noHistory: "No games with goals yet" },
+  gtype: { lh10: "Last hits at 10:00, at least", deaths: "Deaths, at most", early: "Deaths before 10:00, at most", gpm: "GPM, at least", item: "Item before a time", tp: "Carry a TP (% of time)" },
+  card: {
+    form: c => "Won " + c.w + " of your last " + c.n + (c.prevN ? " (the 10 before: " + c.prevW + "/" + c.prevN + ")" : ""),
+    deaths: c => c.now + " deaths per game (the 10 before: " + c.before + ")",
+    gpm: c => "Average GPM " + c.now + " (the 10 before: " + c.before + ")",
+    long: c => "Games over 45 min: won " + c.w + "/" + c.n + (c.sn ? " · under 30 min: won " + c.sw + "/" + c.sn : ""),
+    heroes: c => "Best: " + c.best.name + " " + c.best.w + "/" + c.best.n + " · lowest: " + c.worst.name + " " + c.worst.w + "/" + c.worst.n,
+    where: c => "You die most in " + whereText(c.k) + " (" + c.v + " of " + c.n + ")",
+    unused: c => c.v + " of " + c.n + " deaths with a life-saving item still ready",
+    noTp: c => c.v + " of " + c.n + " deaths without a TP",
+    early: c => c.v + " deaths before 10:00 per game (" + c.games + " games watched live)",
+    lanes: c => "Lanes won " + c.won + ", lost " + c.lost + " of " + c.n,
+    lh10: c => "Last hits at 10:00, recent games " + c.now + " (earlier " + c.before + ")",
+    itemsLate: c => "Core item later than usual in " + c.v + " of " + c.n + " games",
+    repeat: c => "Most repeated \"work on\" point: " + (R.en.workName[c.t] || c.t) + " (" + c.v + " of " + c.n + " games)",
+  },
+  workName: { lh10: "laning last hits", earlyDeaths: "early deaths", useItems: "not using items", deep: "dying on the enemy side", tp: "no TP", spend: "unspent gold", farm: "farm", fight: "joining fights", item: "late items", deaths: "deaths" },
+  whereK: { base: "your base", own: "your", enemy: "the enemy" },
+});
+const itemNameMap = {};
+function whereText(k) {
+  const r = R[lang];
+  if (k === "base") return lang === "th" ? "ในฐาน" : "your base";
+  const [side, area] = k.split(":");
+  return lang === "th" ? r.area[area] + r.whereK[side] : r.whereK[side] + " " + r.area[area];
+}
+const TONE = { form: c => c.w / c.n >= 0.5, deaths: c => c.now <= c.before, gpm: c => c.now >= c.before, long: c => c.w / c.n >= 0.5, heroes: () => null, where: () => false,
+  unused: () => false, noTp: () => false, early: c => c.v < 1, lanes: c => c.won >= c.lost, lh10: c => c.now >= c.before, itemsLate: () => false, repeat: () => false };
+
+// ---------- small charts ----------
+function lineChart(series, h = 100) {
+  const w = 300, vals = series.flatMap(x => x.v.filter(v => v != null));
+  const n = Math.max(...series.map(x => x.v.length));
+  if (!vals.length || n < 3) return "";
+  const max = Math.max(...vals) * 1.06 || 1;
+  const X = i => (i / (n - 1) * w).toFixed(1), Y = v => (h - 12 - v / max * (h - 20)).toFixed(1);
+  let ticks = "";
+  for (let mi = 5; mi < n - 2; mi += 5) ticks += '<line x1="' + X(mi) + '" x2="' + X(mi) + '" y1="4" y2="' + (h - 12) + '" stroke="#2e1f2f"/><text x="' + X(mi) + '" y="' + (h - 2) + '" fill="#a98c98" font-size="8" text-anchor="middle">' + mi + '</text>';
+  const lines = series.map(x => {
+    const pts = x.v.map((v, i) => v == null ? null : X(i) + "," + Y(v)).filter(Boolean);
+    return pts.length > 1 ? '<polyline points="' + pts.join(" ") + '" fill="none" stroke="' + x.color + '" stroke-width="' + (x.wd || 2) + '"' + (x.dash ? ' stroke-dasharray="5 4"' : "") + ' stroke-linejoin="round"/>' : "";
+  }).join("");
+  return '<svg class="chart" viewBox="0 0 ' + w + " " + h + '">' + ticks + lines + '</svg><div class="legend2">' +
+    series.filter(x => x.v.some(v => v != null)).map(x => '<span><i style="background:' + x.color + '"></i>' + esc(x.label) + (x.end != null ? " <b>" + x.end.toLocaleString() + "</b>" : "") + "</span>").join("") + "</div>";
+}
+const lastVal = a => { for (let i = (a || []).length - 1; i >= 0; i--) if (a[i] != null) return a[i]; return null; };
+function miniMap(deaths) {
+  const P = v => Math.max(-1, Math.min(1, v / 8200)), X = x => ((P(x) + 1) / 2 * 200).toFixed(1), Y = y => ((1 - (P(y) + 1) / 2) * 200).toFixed(1);
+  const dots = deaths.map((d, i) => d.x == null ? "" : '<g><circle cx="' + X(d.x) + '" cy="' + Y(d.y) + '" r="7.5" fill="#d5645f" stroke="#05050f" stroke-width="1.5"/><text x="' + X(d.x) + '" y="' + (+Y(d.y) + 3) + '" font-size="9" text-anchor="middle" fill="#fff" font-weight="700">' + (i + 1) + "</text></g>").join("");
+  return '<svg class="mmap" viewBox="0 0 200 200"><rect width="200" height="200" rx="10" fill="#120c16"/>' +
+    '<circle cx="18" cy="182" r="38" fill="#58c26a1c"/><circle cx="182" cy="18" r="38" fill="#e0563f1c"/>' +
+    '<path d="M6,8 C70,60 120,120 194,192" stroke="#3b6ea5" stroke-width="8" fill="none" opacity=".35"/>' +
+    '<polyline points="22,176 22,22 176,22" stroke="#4a2c3e" stroke-width="5" fill="none" stroke-linejoin="round"/>' +
+    '<polyline points="28,172 172,28" stroke="#4a2c3e" stroke-width="5" fill="none"/>' +
+    '<polyline points="24,178 178,178 178,24" stroke="#4a2c3e" stroke-width="5" fill="none" stroke-linejoin="round"/>' +
+    '<text x="8" y="196" font-size="8" fill="#58c26a">Radiant</text><text x="192" y="11" font-size="8" fill="#e0563f" text-anchor="end">Dire</text>' + dots + "</svg>";
+}
+const GCOL = { A: "#58c26a", B: "#9bcf6a", C: "#e6c75c", D: "#e6a15c", F: "#e0563f" };
+function goalLine(g, final) {
+  const r = R[lang], it = g.item ? (itemNameMap[g.item] || g.item.replace(/_/g, " ")) : "";
+  const label = r.goal[g.type] ? r.goal[g.type](g.value, it) : g.type;
+  const now = r.goalNow[g.type] ? r.goalNow[g.type](g.now) : "";
+  const st = g.done ? (g.ok ? "ok" : "fail") : "on";
+  return '<div class="goal ' + st + '"><i>' + (st === "ok" ? "✓" : st === "fail" ? "✗" : "…") + "</i><span>" + esc(label) + "</span><small>" + esc(now) + "</small></div>";
+}
+
+// ---------- report additions ----------
+function reportExtra(r, d) {
+  const names = Object.assign({}, itemNameMap, d.itemNames || {});
+  const nm = k => names[k] || String(k).replace(/_/g, " ");
+  let h = "";
+  if (d.grades && d.grades.some(g => g.g)) h += '<section class="panel"><div class="label">' + esc(r.gradeT) + '</div><div class="grades">' + d.grades.map(g =>
+    '<div><b style="color:' + (GCOL[g.g] || "var(--muted)") + '">' + (g.g || "–") + "</b><u>" + esc(r.gk[g.k]) + "</u><small>" + (g.pct != null ? esc(r.beatP(g.pct)) : "") + "</small></div>").join("") + "</div></section>";
+  if (d.workOn) h += '<section class="panel work"><div class="label">' + esc(r.workT) + "</div>" + (d.workOn.length ? '<ol class="worklist">' + d.workOn.map(w =>
+    "<li>" + esc(r.work[w.t] ? r.work[w.t](w, nm(w.item)) : w.t) + "</li>").join("") + "</ol>" : '<div class="meta">' + esc(r.workNone) + "</div>") + "</section>";
+  if (d.goals && d.goals.length) h += '<section class="panel"><div class="label">' + esc(r.goalsResT) + "</div>" + d.goals.map(g => goalLine(g, true)).join("") + "</section>";
+  if (d.economy) {
+    const e = d.economy;
+    h += '<section class="panel"><div class="label">' + esc(r.econT) + "</div>" + lineChart([
+      { v: e.you, color: "#d5645f", label: r.econYou, end: lastVal(e.you), wd: 2.4 },
+      { v: e.usual || [], color: "#a98c98", label: r.econUsual, dash: true },
+      { v: (e.rank || []).slice(0, e.you.length), color: "#c48bb0", label: r.econRank + (e.rankN ? " (" + e.rankN + ")" : ""), dash: true },
+    ]);
+    if (e.src) {
+      const tot = Object.values(e.src).reduce((a, b) => a + b, 0) || 1, col = { creep: "#d5645f", hero: "#58c26a", income: "#a98c98", shared: "#c48bb0" };
+      h += '<div class="label" style="margin:4px 0 0">' + esc(r.srcT) + '</div><div class="srcbar">' + Object.entries(e.src).filter(([, v]) => v > 0).map(([k, v]) =>
+        '<i style="flex:' + v + ";background:" + col[k] + '" title="' + esc(r.src[k]) + '"></i>').join("") + '</div><div class="legend2">' + Object.entries(e.src).filter(([, v]) => v > 0).map(([k, v]) =>
+        '<span><i style="background:' + col[k] + '"></i>' + esc(r.src[k]) + " " + Math.round(v / tot * 100) + "%</span>").join("") + "</div>";
+    }
+    h += "</section>";
+  }
+  if (d.rankLh) {
+    const k = d.rankLh, medalName = k.medal ? RANKS[k.medal] + (k.spread ? " ±" + k.spread : "") : r.anyRank;
+    h += '<section class="panel"><div class="label">' + esc(r.rankT) + " <em>" + esc(r.rankSub(medalName, k.pos || "?", k.n)) + "</em></div>" + lineChart([
+      { v: k.you, color: "#d5645f", label: r.rankYou, end: lastVal(k.you), wd: 2.4 },
+      { v: k.med.slice(0, k.you.length), color: "#c48bb0", label: r.rankMed, dash: true },
+      { v: k.top.slice(0, k.you.length), color: "#58c26a", label: r.rankTop, dash: true },
+    ]) + "</section>";
+  } else if (d.pos && d.status === "full") h += '<section class="panel"><div class="label">' + esc(r.rankT) + '</div><div class="meta">' + esc(r.rankWait) + "</div></section>";
+  if (d.deathReview && d.deathReview.length) {
+    const dr = d.deathReview, hasMap = dr.some(x => x.x != null);
+    h += '<section class="panel"><div class="label">' + esc(r.deathT) + " <em>" + esc(r.deathSub(dr.length)) + "</em></div>" + (hasMap ? '<div class="dwrap">' + miniMap(dr) + "</div>" : '<div class="meta">' + esc(r.noLive) + "</div>") +
+      dr.map((x, i) => {
+        const where = x.region ? (x.region.area === "base" ? r.area.base : lang === "th" ? r.area[x.region.area] + (x.region.side === d.side ? r.own : r.enemySide) : (x.region.side === d.side ? r.own : r.enemySide) + " " + r.area[x.region.area]) : "";
+        const why = [x.secs != null && x.secs <= 4 ? r.why.secs(x.secs) : "", x.disabled ? r.why[x.disabled] : "", x.noTp ? r.why.noTp : "", x.fight ? r.fightT(x.fight.allies, x.fight.enemies) : ""].filter(Boolean);
+        return '<div class="drow"><div><b>' + (i + 1) + "</b> " + mm(x.time) + (x.by && x.by.length ? " · " + esc(r.killedBy(x.by.join(", "))) : "") + (where ? " · " + esc(where) : "") + "</div>" +
+          (why.length ? '<div class="chips">' + why.map(w => '<span class="chip w">' + esc(w) + "</span>").join("") + "</div>" : "") +
+          (x.fix && x.fix.length ? '<ul class="fix">' + x.fix.map(f => "<li>" + esc(f.t === "useItem" || f.t === "buy" ? r.fix[f.t](nm(f.item)) : f.t === "spend" ? r.fix.spend(f.v) : r.fix[f.t]) + "</li>").join("") + "</ul>" : "") + "</div>";
+      }).join("") + "</section>";
+  }
+  return h;
+}
+
+// ---------- Progress tab: goals and trends ----------
+let prog = { goals: null, draft: null, history: null, trends: null, items: null, msg: "" };
+const GOAL_DEF = { lh10: 50, deaths: 5, early: 0, gpm: 500, item: 1200, tp: 90 };
+function loadProgress() {
+  api("goals").then(g => { prog.goals = g.goals; prog.history = g.history; if (!prog.draft) prog.draft = g.goals.map(x => ({ ...x })); renderExtra(); }).catch(() => {});
+  api("trends").then(t => { prog.trends = t || { cards: [] }; renderExtra(); }).catch(() => { prog.trends = { cards: [] }; renderExtra(); });
+  if (!prog.items) api("itemlist").then(l => { prog.items = l; for (const x of l) itemNameMap[x.key] = x.name; renderExtra(); }).catch(() => {});
+}
+function progressHtml(r) {
+  if (!meState.accountId) return '<div class="empty">' + esc(r.noAcc) + "</div>";
+  const P = r.progT, dr = prog.draft || [];
+  let h = '<section class="panel"><div class="label">' + esc(P.goals) + "</div>" + dr.map((g, i) =>
+    '<div class="grow" data-gi="' + i + '"><select class="sel" data-k="type">' + Object.keys(r.gtype).map(k => '<option value="' + k + '"' + (g.type === k ? " selected" : "") + ">" + esc(r.gtype[k]) + "</option>").join("") + "</select>" +
+    (g.type === "item" ? '<select class="sel" data-k="item">' + (prog.items || []).map(x => '<option value="' + x.key + '"' + (g.item === x.key ? " selected" : "") + ">" + esc(x.name) + "</option>").join("") + "</select>" : "") +
+    '<input class="gv" data-k="value" ' + (g.type === "item" ? 'type="text" placeholder="mm:ss" value="' + mm(g.value) + '"' : 'type="number" value="' + g.value + '"') + '><button class="tbtn" data-act="rm">' + esc(P.remove) + "</button></div>").join("") +
+    '<div class="row2">' + (dr.length < 3 ? '<button class="tbtn" data-act="add">' + esc(P.add) + "</button>" : "") + '<button class="tbtn on" data-act="save">' + esc(P.save) + '</button><span class="meta">' + esc(prog.msg) + "</span></div></section>";
+  const hist = prog.history || [];
+  h += '<section class="panel"><div class="label">' + esc(P.history) + "</div>" + (hist.length ? hist.map(x =>
+    '<div class="ghist"><img src="/heroes/' + x.hero.key + '.png" alt=""><span class="' + (x.won ? "up" : "down") + '">' + (x.won ? r.win : r.loss) + "</span><span>" + x.goals.map(g =>
+      '<b class="' + (g.ok ? "up" : "down") + '" title="' + esc(r.goal[g.type] ? r.goal[g.type](g.value, g.item ? itemNameMap[g.item] || g.item : "") : g.type) + '">' + (g.ok ? "✓" : "✗") + "</b>").join(" ") + "</span></div>").join("")
+    : '<div class="meta">' + esc(P.noHistory) + "</div>") + "</section>";
+  const t = prog.trends;
+  h += '<section class="panel"><div class="label">' + esc(P.trends) + (t && t.n ? " <em>" + esc(P.from(t.n, t.liveGames, t.reports)) + "</em>" : "") + "</div>";
+  if (!t) h += '<div class="meta">' + esc(r.loading) + "</div>";
+  else if (!t.cards.length) h += '<div class="meta">' + esc(P.none) + "</div>";
+  else h += t.cards.map(c => { const tone = TONE[c.id] ? TONE[c.id](c) : null; return '<div class="tcard ' + (tone === true ? "good" : tone === false ? "bad" : "") + '"><i></i><span>' + esc(r.card[c.id] ? r.card[c.id](c) : c.id) + "</span></div>"; }).join("");
+  return h + "</section>";
+}
+const pv2 = document.getElementById("progressview");
+pv2.addEventListener("change", e => {
+  const row = e.target.closest(".grow"); if (!row || !prog.draft) return;
+  const g = prog.draft[+row.dataset.gi], k = e.target.dataset.k;
+  if (k === "type") { g.type = e.target.value; g.value = GOAL_DEF[g.type]; if (g.type === "item" && !g.item) g.item = "black_king_bar"; }
+  else if (k === "item") g.item = e.target.value;
+  else if (k === "value") {
+    if (g.type === "item") { const m2 = /^(\d+):(\d{1,2})$/.exec(e.target.value.trim()); g.value = m2 ? +m2[1] * 60 + +m2[2] : (+e.target.value || 0) * 60; }
+    else g.value = +e.target.value || 0;
+  }
+  prog.msg = ""; renderExtra();
+});
+pv2.addEventListener("click", e => {
+  const b = e.target.closest("button[data-act]"); if (!b) return;
+  const P = R[lang].progT;
+  if (b.dataset.act === "add") { prog.draft = prog.draft || []; if (prog.draft.length < 3) prog.draft.push({ type: "lh10", value: GOAL_DEF.lh10 }); prog.msg = ""; }
+  if (b.dataset.act === "rm") { prog.draft.splice(+b.closest(".grow").dataset.gi, 1); prog.msg = ""; }
+  if (b.dataset.act === "save") { fetch("/goals", { method: "POST", body: JSON.stringify({ goals: prog.draft }) }).then(() => { prog.msg = P.saved; renderExtra(); }).catch(() => {}); }
+  renderExtra();
+});
+api("itemlist").then(l => { for (const x of l) itemNameMap[x.key] = x.name; }).catch(() => {});
+renderExtra();
+</script>
+<style>
+  .grades { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
+  .grades div { background:var(--panel2); border-radius:9px; padding:6px 4px; text-align:center; display:flex; flex-direction:column; }
+  .grades b { font-size:26px; line-height:1.05; font-weight:800; } .grades u { text-decoration:none; font-size:11.5px; } .grades small { font-size:10px; color:var(--muted); }
+  .work { border-color:#d5645f80; } .worklist { margin:0; padding-left:18px; display:flex; flex-direction:column; gap:5px; }
+  .goal { display:grid; grid-template-columns:18px 1fr auto; gap:6px; align-items:center; font-size:12.5px; padding:2px 0; }
+  .goal i { font-style:normal; font-weight:800; text-align:center; } .goal small { color:var(--muted); }
+  .goal.ok i { color:var(--good); } .goal.fail i { color:var(--dire); } .goal.on i { color:var(--muted); }
+  svg.chart { width:100%; height:auto; display:block; }
+  .legend2 { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:11px; color:var(--muted); }
+  .legend2 i { display:inline-block; width:10px; height:3px; border-radius:2px; margin-right:4px; vertical-align:middle; } .legend2 b { color:var(--text); }
+  .srcbar { display:flex; height:9px; border-radius:5px; overflow:hidden; gap:1px; }
+  .dwrap { display:flex; justify-content:center; } svg.mmap { width:180px; height:180px; }
+  .drow { border-top:1px solid var(--line); padding:6px 0 2px; display:flex; flex-direction:column; gap:3px; font-size:12.5px; }
+  .drow > div > b { display:inline-grid; place-items:center; width:17px; height:17px; border-radius:50%; background:var(--accent); color:#1a0a0c; font-size:10.5px; }
+  .fix { margin:0; padding-left:18px; color:var(--text); font-size:12px; } .fix li::marker { color:var(--good); }
+  .grow { display:flex; gap:5px; align-items:center; flex-wrap:wrap; }
+  .grow .sel { width:auto; flex:1; min-width:120px; } .grow .gv { width:70px; background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:7px; padding:5px; font:inherit; }
+  .tbtn.on { color:var(--accent); border-color:#d5645f80; }
+  .ghist { display:grid; grid-template-columns:42px 44px 1fr; gap:8px; align-items:center; font-size:12px; }
+  .ghist img { width:42px; aspect-ratio:16/9; object-fit:cover; border-radius:4px; } .ghist b { font-size:14px; }
+  .ghist .up, .ghist b.up { color:var(--good); } .ghist .down, .ghist b.down { color:var(--dire); }
+  .tcard { display:grid; grid-template-columns:10px 1fr; gap:8px; align-items:start; font-size:12.5px; padding:3px 0; }
+  .tcard i { width:8px; height:8px; border-radius:50%; background:var(--muted); margin-top:6px; } .tcard.good i { background:var(--good); } .tcard.bad i { background:var(--bad); }
+</style>
 </body>
 </html>

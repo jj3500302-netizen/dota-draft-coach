@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld("desktop", {
   hudLive: (on) => ipcRenderer.send("hud-live", on),
   hudMouse: (inside) => ipcRenderer.send("hud-mouse", inside),
   hudToggleMain: () => ipcRenderer.send("hud-toggle-main"),
+  onHotkey: (cb) => ipcRenderer.on("hotkey", (_e, k) => cb(k)),
   minimize: () => ipcRenderer.send("minimize"),
   close: () => ipcRenderer.send("close"),
 });

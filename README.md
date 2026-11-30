@@ -6,8 +6,10 @@ A small desktop app that reads the draft from your screen and suggests heroes, t
 
 ## What it does
 
-- **Draft:** reads both teams' picks from the top of the screen, reads your position from the ranked role labels, and suggests heroes to pick or avoid with the reason (counters an enemy, fits a teammate, team is missing something). Click a hero to copy its name.
-- **In game:** a small see-through strip with GPM, XPM, last hits, denies and KDA, plus pop-ups before runes, lotus, Shrine of Wisdom, Tormentor and day/night changes. The ☰ button opens counter-item suggestions and the Roshan / Tormentor timers.
+- **Draft:** reads both teams' picks from the top of the screen, reads your position from the ranked role labels, and suggests the top 5 heroes with the main reason for each (counter, synergy, patch winrate, position or your own results). You choose what matters most in Settings. Once you have picked, it suggests heroes for each teammate who hasn't. Click a hero to copy its name.
+- **In game:** a small see-through strip with GPM, XPM, last hits, denies and KDA, plus pop-ups before runes, lotus, Shrine of Wisdom, Tormentor, day/night and (for supports) stacking; you set how many seconds ahead. Roshan and Aegis timers start by themselves from Dota's game events. Reminders: no TP, no buyback gold, unplaced ward, items in stash, empty neutral slot, unreliable gold. Urgent prompts: low HP, and silence/disarm only when an item you have can remove it. Your towers and Ancient under attack. When you are dead or in base (or press Ctrl+Alt+I) it shows what players on your hero buy next, rank/pro item timings, counter items and the skills most players take.
+- **After the match:** A–F grades for gold, XP, last hits and damage, what to work on next game, your goals checked, a gold-over-time chart, last hits compared with players of your rank and position, and a death review (where, how fast, disables, which item was ready, what would have saved you).
+- **Progress tab:** up to 3 goals for every match, their results, and trends across your games (form, deaths, where you die, habits that repeat).
 - **Personal:** the app picks up your account from Dota and uses your OpenDota history: your own record on each suggested hero, ▲/▼ against your usual GPM/XPM in game, an after-match report (your numbers vs your usual and vs other players on the hero, lane, item timings, deaths), and a Players tab with everyone you've met, their playstyle and 30-day hero pool. Needs **Expose Public Match Data** on in Dota (Options > Social).
 - **Profile and MMR:** a bar at the top with your name, Friend ID (click to copy), rank medal and MMR, plus your 30-day ranked win rate and today's wins/losses. Click it for an MMR graph of your last 40 ranked games. Valve does not share MMR, so enter yours once and the app adds/removes a set amount per ranked game; until then it shows the OpenDota estimate.
 - **Daily data update:** once a day the app pulls the newest Legend+ ranked matches from OpenDota and drops matches older than 30 days. The Data tab shows when it last updated, how many matches each update added, and has an Update now button.
@@ -22,6 +24,7 @@ A small desktop app that reads the draft from your screen and suggests heroes, t
 ## Limits
 
 - Tuned on a 1920x1080 screen. Other resolutions or aspect ratios may read picks wrongly.
+- Dota only tells the app about your own hero, so there are no enemy positions, enemy glyph or enemy buyback timers.
 - Bans are not read. Role labels only exist in ranked role queue; otherwise choose your position yourself.
 - Counter items are hand-written rules, not statistics. Objective times are for patch 7.41f (`assets/timings.json`).
 - It only reads the screen and Dota's official Game State Integration. It does not touch the game's memory or click anything in the game.

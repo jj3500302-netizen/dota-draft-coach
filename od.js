@@ -31,8 +31,9 @@ function writeCache(url, data) {
 }
 
 // ttl: how old a cached answer may be (ms). keep(data): true if a cached answer never needs refreshing.
-async function get(url, { ttl = 3600e3, keep = null } = {}) {
-  const c = readCache(url);
+// store: false = do not write this answer to the disk cache (whole matches we only read once)
+async function get(url, { ttl = 3600e3, keep = null, store = true } = {}) {
+  const c = store ? readCache(url) : null;
   if (c && (Date.now() - c.at < ttl || (keep && keep(c.data)))) return c.data;
   for (let attempt = 0; attempt < 3; attempt++) {
     await turn();
@@ -42,7 +43,7 @@ async function get(url, { ttl = 3600e3, keep = null } = {}) {
     if (r.status === 404) return null;
     if (!r.ok) throw new Error(`OpenDota ${r.status} ${url}`);
     const data = await r.json();
-    writeCache(url, data);
+    if (store) writeCache(url, data);
     return data;
   }
   if (c) return c.data;

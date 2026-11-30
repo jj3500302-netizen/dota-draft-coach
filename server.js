@@ -16,7 +16,12 @@ const { counterItems } = require("./items");
 const timings = require("./assets/timings.json");
 const insights = require("./insights");
 const updater = require("./updater");
+const live = require("./live");
+const crowd = require("./crowd");
+const K = require("./constants");
 const { DATA } = require("./paths");
+const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(path.join(DATA, f), "utf8")); } catch { return d; } };
+const writeJson = (f, v) => { try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(path.join(DATA, f), JSON.stringify(v)); } catch {} };
 
 const PORT = +process.env.DRAFTCOACH_PORT || 3007;   // Dota's GSI config posts to 3007; another port is only for testing
 const TOKEN = "draftcoach-local";
@@ -32,7 +37,10 @@ let gsi = { state: null, team: null, teamSlot: null, matchid: null };
 let game = null;         // live numbers during the match (clock, gpm, xpm, items...)
 let history = [];        // one sample every 30s of game clock: {t, gpm, xpm, lh}
 let bench = null;        // OpenDota end-of-game benchmarks for our hero
-let manual = { rosh: null, torm: null };   // Roshan / Tormentor kill times the player marked (game clock)
+let manual = { rosh: null, torm: null, aegisTeam: null };   // Roshan / Tormentor kill times (game clock): marked by the player or from Dota's events
+let prefs = readJson("prefs.json", { weights: null });   // draft priorities chosen in the app
+let goals = readJson("goals.json", []);                   // up to 3 personal goals for each match
+let uiPos = null;        // position chosen in the app or with a hotkey (this match only)
 let adviceCache = null;  // draft advice only changes when the draft or the stats change
 let lastGameCast = 0;
 let current = null;      // last confirmed draft
@@ -48,11 +56,20 @@ function payload() {
   if (current && !advice) {
     const ids = (t) => t.filter((s) => s.state === "picked").map((s) => s.id);
     const R = ids(current.radiant), D = ids(current.dire);
-    advice = { radiant: {}, dire: {} };
+    advice = { radiant: {}, dire: {}, party: { radiant: [], dire: [] } };
+    const weights = prefs.weights;
     for (let pos = 0; pos <= 5; pos++) {
       const pool = insights.getPool();
-      advice.radiant[pos] = advisor.advise({ allies: R, enemies: D, pos, pool });
-      advice.dire[pos] = advisor.advise({ allies: D, enemies: R, pos, pool });
+      advice.radiant[pos] = advisor.advise({ allies: R, enemies: D, pos, pool, weights });
+      advice.dire[pos] = advisor.advise({ allies: D, enemies: R, pos, pool, weights });
+    }
+    for (const [side, al, en] of [["radiant", R, D], ["dire", D, R]]) {
+      current[side].forEach((sl, i) => {
+        const p = roles[side][i];
+        if (sl.state === "picked" || !p) return;
+        const a = advisor.advise({ allies: al, enemies: en, pos: p, weights }, 3);
+        advice.party[side].push({ slot: i, pos: p, picks: a.recommend.map((h) => ({ key: h.key, name: h.name, main: h.main })) });
+      });
     }
     adviceCache = advice;
   }
@@ -60,10 +77,51 @@ function payload() {
   if (game && GAME_STATES.has(gsi.state)) {
     const foe = gsi.team === "radiant" ? "dire" : gsi.team === "dire" ? "radiant" : null;
     const enemies = current && foe ? current[foe].filter((s) => s.state === "picked").map((s) => ({ key: s.key, name: s.hero })) : [];
-    live = { ...game, history, bench, mine: insights.baselineAt(game.heroId, game.clock), enemiesKnown: enemies.length, items: counterItems(enemies, game.owned) };
+    live = { ...game, history, bench, mine: insights.baselineAt(game.heroId, game.clock), enemiesKnown: enemies.length, items: counterItems(enemies, game.owned),
+      alerts: liveTrack.alerts().map((a) => (a.v && a.v.item ? { ...a, v: { ...a.v, name: itemName(a.v.item) } } : a)), hints: hints(), goals: liveTrack.evalGoals(goals, liveTrack.current(), false), dead: liveTrack.dead(), inBase: liveTrack.inBase() };
   }
-  return JSON.stringify({ gsi, draft: current, roles, advice, game: live, timings, manual, me: insights.state(), data: updater.state(), capturing: ALWAYS || !!FILE || DRAFT_STATES.has(gsi.state) });
+  return JSON.stringify({ gsi, draft: current, roles, advice: live ? null : advice, game: live, timings, manual, myPos: myPos(), prefs, goals, me: insights.state(), data: updater.state(), capturing: ALWAYS || !!FILE || DRAFT_STATES.has(gsi.state) });
 }
+
+// our position: chosen in the app / by hotkey, else read from the ranked role label under our slot
+function myPos() {
+  if (uiPos) return uiPos;
+  return gsi.team && gsi.teamSlot != null && roles[gsi.team] ? roles[gsi.team][gsi.teamSlot] || null : null;
+}
+
+// in-game hints: what players on your hero buy next, and which skills they take
+const liveTrack = live;
+const planCache = new Map();
+function skillPlanFor(heroId, heroKey) {
+  const k = heroId + ":" + crowd.size();
+  if (!planCache.get(k)) planCache.set(k, crowd.skillPlan(heroId, heroKey));
+  return planCache.get(k);
+}
+const itemName = (k) => { const I = K.ITEMS(); return (I && I.byKey[k] && I.byKey[k].dname) || k; };
+function hints() {
+  if (!game || !game.heroId) return null;
+  const I = K.ITEMS();
+  const nameOf = (k) => (I && I.byKey[k] && I.byKey[k].dname) || k;
+  const next = crowd.nextItems(game.heroId, live.owned(), insights.rank(), myPos()) || [];
+  const plan = skillPlanFor(game.heroId, game.heroKey);
+  const lvl = live.level();
+  return {
+    items: next.map((x) => ({ ...x, name: nameOf(x.key) })),
+    skills: plan ? plan.levels.filter((l) => l.lvl > lvl).slice(0, 4) : [],
+    talents: plan ? plan.talents : null, n: plan ? plan.n : 0,
+  };
+}
+live.onEvent((e, v) => {
+  if (e === "rosh") { manual.rosh = v.t; manual.auto = true; broadcast(); }
+  if (e === "aegis") { manual.aegisTeam = v.team ? (v.team === gsi.team ? "ally" : "enemy") : null; if (manual.rosh == null) manual.rosh = v.t; broadcast(); }
+  if (e === "aegisDenied") { manual.aegisTeam = null; broadcast(); }
+  if (e === "level" && game) {
+    const plan = skillPlanFor(game.heroId, game.heroKey);
+    const i = crowd.pointIndex(v.level);
+    const l = plan && i >= 0 ? plan.levels[i] : null;
+    if (l) live.addAlert("skill" + v.level, { k: "skill", v: { lvl: v.level, name: l.name, pct: l.pct, talent: l.talent }, icon: "skill", ttl: 10 }, v.t);
+  }
+});
 
 function broadcast() {
   const msg = `data: ${payload()}\n\n`;
@@ -107,7 +165,7 @@ function readGame(data) {
   };
   const t = Math.floor(game.clock / 30) * 30;
   if (game.clock > 0 && (!history.length || history[history.length - 1].t < t)) history.push({ t, gpm: game.gpm, xpm: game.xpm, lh: game.lh });
-  if (game.heroId) insights.baseline(game.heroId);
+  if (game.heroId) { insights.baseline(game.heroId); crowd.heroBuild(game.heroId).then((b) => { if (b) broadcast(); }); }
   if (game.heroId && (!bench || bench.heroId !== game.heroId)) {
     bench = { heroId: game.heroId };   // placeholder so we only ask once
     loadBench(game.heroId).then((b) => { bench = b; broadcast(); }).catch((e) => console.error("benchmarks:", e.message));
@@ -149,6 +207,16 @@ const server = http.createServer((req, res) => {
       try {
         const data = JSON.parse(body);
         if (req.url === "/mmr") { insights.setMmr(data); return; }
+        if (req.url === "/prefs") {
+          if (data.weights !== undefined) { prefs.weights = data.weights; writeJson("prefs.json", prefs); adviceCache = null; }
+          if (data.pos !== undefined) { const p = +data.pos; uiPos = p >= 1 && p <= 5 ? p : null; }
+          return broadcast();
+        }
+        if (req.url === "/goals") {
+          goals = (Array.isArray(data.goals) ? data.goals : []).slice(0, 3).filter((g) => g && g.type && Number.isFinite(+g.value)).map((g) => ({ type: String(g.type), value: +g.value, item: g.item ? String(g.item) : undefined }));
+          writeJson("goals.json", goals);
+          return broadcast();
+        }
         if (req.url === "/manual") {   // from the app's own page
           for (const k of ["rosh", "torm"]) if (k in data) manual[k] = typeof data[k] === "number" ? data[k] : null;
           return broadcast();
@@ -158,16 +226,17 @@ const server = http.createServer((req, res) => {
         const team = data.player?.team_name ?? gsi.team;
         const teamSlot = data.player?.team_slot ?? gsi.teamSlot;
         const matchid = data.map?.matchid ?? null;
-        if (matchid && matchid !== gsi.matchid) { current = null; adviceCache = null; pending = null; roles = noRoles(); game = null; history = []; bench = null; manual = { rosh: null, torm: null }; } // new game
+        if (matchid && matchid !== gsi.matchid) { current = null; adviceCache = null; pending = null; roles = noRoles(); game = null; history = []; bench = null; manual = { rosh: null, torm: null, aegisTeam: null }; uiPos = null; } // new game
         if (state !== gsi.state) console.log(`GSI: ${state ?? "menu"}`);
         const changed = state !== gsi.state || team !== gsi.team || teamSlot !== gsi.teamSlot || matchid !== gsi.matchid;
         gsi = { state, team, teamSlot, matchid };
         if (data.player && data.player.accountid) insights.setMe(data.player.accountid);
         // match over: build the report once OpenDota has it
         const ended = state === "DOTA_GAMERULES_STATE_POST_GAME" || (!state && GAME_STATES.has(gsi.state));
-        if (ended && (matchid || gsi.matchid)) insights.queueReport(matchid || gsi.matchid);
+        if (ended && (matchid || gsi.matchid)) { liveTrack.finish(data.map && data.map.win_team); insights.queueReport(matchid || gsi.matchid); }
         const live = GAME_STATES.has(state);
-        if (live) readGame(data); else if (!state) game = null;
+        if (live) { readGame(data); liveTrack.feed(data, { team: gsi.team, pos: myPos(), goals: goals.length ? goals : null }); }
+        else if (!state) game = null;
         // in a match, push the live numbers at most once a second
         if (changed || (live && Date.now() - lastGameCast > 950)) { lastGameCast = Date.now(); broadcast(); }
       } catch {}
@@ -203,6 +272,12 @@ async function api(req, res) {
     if (parts[1] === "report" && /^\d+$/.test(parts[2] || "")) return send(200, await insights.report(parts[2]));
     if (parts[1] === "update" && req.method === "POST") { updater.run("manual"); return send(200, { ok: true }); }
     if (parts[1] === "profile") return send(200, await insights.profile());
+    if (parts[1] === "trends") return send(200, await insights.trends());
+    if (parts[1] === "goals") return send(200, { goals, history: insights.goalHistory() });
+    if (parts[1] === "itemlist") {
+      const I = await K.items();
+      return send(200, Object.entries(I.byKey).filter(([k, v]) => K.isMajor(k) && v.cost >= 1500 && v.dname && !/recipe/.test(k)).map(([k, v]) => ({ key: k, name: v.dname, cost: v.cost })).sort((a, b) => a.name.localeCompare(b.name)));
+    }
     if (parts[1] === "players") return send(200, insights.metList());
     if (parts[1] === "player" && /^\d+$/.test(parts[2] || "")) return send(200, await insights.player(parts[2]));
     send(404, { error: "not found" });
@@ -234,6 +309,10 @@ const ready = new Promise((resolve) => {
     setInterval(reload, 60000);
     updater.onChange(() => { if (!updater.state().running) reload(); broadcast(); });
     updater.schedule(busy);
+    K.items().catch(() => {}); K.abilities().catch(() => {});
+    const crowdCheck = () => { if (!busy() && !updater.state().running && crowd.due()) crowd.collect(crowd.size() < 300 ? 120 : 80).then((r) => r && console.log("Players like you: +" + r.added + " rows")); };
+    setTimeout(crowdCheck, 3 * 60e3);
+    setInterval(crowdCheck, 30 * 60e3);
     console.log("Loading hero images...");
     await loadRefs().then((r) => readDraft(Buffer.alloc(0), { refs: r }).catch(() => {}));
     console.log(`Draft Coach ready: http://127.0.0.1:${PORT}/`);

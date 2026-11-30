@@ -5,6 +5,8 @@ const fs = require("fs");
 const path = require("path");
 const od = require("./od");
 const advisor = require("./advisor");
+const live = require("./live");
+const crowd = require("./crowd");
 
 const { DATA } = require("./paths");
 const REPORTS = path.join(DATA, "reports");
@@ -90,28 +92,9 @@ function baselineAt(heroId, clock) {
   return { kind: "game", n: b.n, gpm: Math.round(b.gpm), xpm: Math.round(b.xpm) };
 }
 
-// ---------- items (names, costs) ----------
-let ITEMS = null;
-async function items() {
-  if (!ITEMS) {
-    const c = await od.get("/constants/items", { ttl: 7 * DAY });
-    ITEMS = { byKey: c || {}, byId: {} };
-    for (const [key, v] of Object.entries(ITEMS.byKey)) ITEMS.byId[v.id] = key;
-  }
-  return ITEMS;
-}
-const SKIP_ITEMS = /^(tpscroll|ward_|dust|smoke|clarity|flask|tango|enchanted_mango|faerie_fire|blood_grenade|recipe_|tome|famango|cheese|aegis|refresher_shard|branches|gauntlets|slippers|mantle|circlet|magic_stick|wind_lace|boots|ring_of_protection|quelling_blade|sobi_mask|orb_of_venom|blight_stone|crown|belt_of_strength|band_of_elvenskin|robe|blades_of_attack|chainmail|gloves|cloak|staff_of_wizardry|ogre_axe|blade_of_alacrity|point_booster|broadsword|claymore|javelin|mithril_hammer|platemail|talisman|hyperstone|ultimate_orb|demon_edge|eagle|reaver|mystic_staff|relic|energy_booster|vitality_booster|void_stone|ring_of_regen|ring_of_health|lifesteal|ghost|shadow_amulet|fluffy_hat|cornucopia)/;
-function firstBuys(p) {
-  const seen = new Set(), out = [];
-  for (const b of p.purchase_log || []) {
-    const key = b.key;
-    if (seen.has(key) || SKIP_ITEMS.test(key) || b.time < 0) continue;
-    const c = ITEMS && ITEMS.byKey[key];
-    if (ITEMS && (!c || (c.cost || 0) < 1000)) continue;
-    seen.add(key); out.push({ key, time: b.time });
-  }
-  return out;
-}
+// ---------- items (names, costs): shared with the crowd/builds code ----------
+const K = require("./constants");
+const items = K.items, firstBuys = K.firstBuys;
 
 // ---------- 3. after-match report ----------
 const requested = new Set(load("parse-requested.json", []));
@@ -147,7 +130,7 @@ async function pollReport(id) {
 async function report(matchId) {
   const id = String(matchId);
   const done = load(`reports/${id}.json`, null);
-  if (done && done.status === "full") return done;
+  if (done && done.status === "full" && done.grades) return done;
   if (!me.accountId) return { matchId: id, status: "noaccount" };
   const m = await getMatch(id);
   if (!m || !m.players) return { matchId: id, status: "waiting" };
@@ -174,7 +157,7 @@ async function report(matchId) {
     { k: "deaths", v: meP.deaths, mine: base && base.deaths, lowerBetter: true },
   ].map((s) => ({ ...s, mine: s.mine != null ? Math.round(s.mine) : null }));
 
-  const finalItems = [0, 1, 2, 3, 4, 5].map((i) => ITEMS.byId[meP["item_" + i]]).filter(Boolean);
+  const finalItems = [0, 1, 2, 3, 4, 5].map((i) => K.ITEMS().byId[meP["item_" + i]]).filter(Boolean);
   const notes = [];
   const r = {
     matchId: id, status: parsed ? "full" : "basic", start: m.start_time, duration: m.duration, won, side,
@@ -220,13 +203,99 @@ async function report(matchId) {
     const top = Object.entries(killers).sort((a, b) => b[1] - a[1])[0];
     if (top && top[1] >= 3) notes.push({ t: "killedBy", hero: top[0], v: top[1] });
     // item timings, against your usual timing on this hero
-    r.items = firstBuys(meP).slice(0, 8).map((it) => ({ ...it, name: (ITEMS.byKey[it.key] || {}).dname || it.key, usual: base && base.items && base.items[it.key] != null ? Math.round(base.items[it.key]) : null }));
+    r.items = firstBuys(meP).slice(0, 8).map((it) => ({ ...it, name: (K.ITEMS().byKey[it.key] || {}).dname || it.key, usual: base && base.items && base.items[it.key] != null ? Math.round(base.items[it.key]) : null }));
     for (const it of r.items) if (it.usual != null && Math.abs(it.time - it.usual) >= 150) { notes.push({ t: it.time > it.usual ? "itemLate" : "itemEarly", item: it.name, time: it.time, usual: it.usual }); break; }
     // team gold lead over time (from your side)
     if (m.radiant_gold_adv) r.goldAdv = m.radiant_gold_adv.map((v) => (side === "radiant" ? v : -v));
     if (meP.obs_placed != null) r.wards = { obs: meP.obs_placed, sen: meP.sen_placed };
     if (meP.stuns != null) r.stuns = Math.round(meP.stuns);
   }
+
+  // ---- grades A-F against public games on this hero (OpenDota benchmarks) ----
+  const grade = (p) => (p == null ? null : p >= 80 ? "A" : p >= 60 ? "B" : p >= 40 ? "C" : p >= 20 ? "D" : "F");
+  r.grades = [["gold", pct("gold_per_min")], ["xp", pct("xp_per_min")], ["lh", pct("last_hits_per_min")], ["dmg", pct("hero_damage_per_min")]].map(([k, p]) => ({ k, pct: p, g: grade(p) }));
+
+  // ---- what the app recorded during the game, your rank and position ----
+  const lv = live.load(id);
+  const rankTier = meP.rank_tier || rank();
+  const pos = (lv && lv.pos) || (parsed ? crowd.positionOf(m, meP) : null);
+  r.pos = pos; r.rankTier = rankTier; r.recorded = !!lv;
+  const perMinute = (samples, f) => { const out = []; for (const x of samples || []) if (x.t % 60 === 0) out[x.t / 60] = x[f]; return out; };
+  const lhMine = parsed && meP.lh_t ? meP.lh_t : lv ? perMinute(lv.samples, "lh") : null;
+  const goldMine = parsed && meP.gold_t ? meP.gold_t : lv ? perMinute(lv.samples, "earned") : null;
+
+  // economy: gold earned by minute, against your usual and players of your rank and position
+  const gCurve = crowd.curve(rankTier, pos, "g");
+  if (goldMine && goldMine.filter((v) => v != null).length > 3) {
+    r.economy = { you: goldMine.slice(0, 61), usual: base && base.curve ? base.curve.gpm.map((g, mi) => (g != null ? Math.round(g * mi) : null)).slice(0, 61) : null,
+      rank: gCurve ? gCurve.med : null, rankN: gCurve ? gCurve.n : 0, src: lv && lv.samples.length ? lv.samples[lv.samples.length - 1].src : null };
+  }
+  // rank comparison: last hits by minute
+  const lCurve = crowd.curve(rankTier, pos, "lh");
+  if (lhMine && lCurve) r.rankLh = { you: lhMine.slice(0, 31), med: lCurve.med, top: lCurve.top, n: lCurve.n, medal: lCurve.medal, spread: lCurve.spread, pos };
+
+  // ---- death review: where and why (live record), who killed you and was it a fight (OpenDota) ----
+  const odDeaths = r.deaths || [];
+  const fights = (m.teamfights || []).map((f) => {
+    const sideOfIdx = (i) => sideOf(m.players[i].player_slot);
+    const inF = (f.players || []).map((p, i) => ({ i, p })).filter(({ p }) => (p.damage || 0) > 0 || (p.deaths || 0) > 0);
+    return { start: f.start, end: f.end, allies: inF.filter(({ i }) => sideOfIdx(i) === side).length, enemies: inF.filter(({ i }) => sideOfIdx(i) !== side).length };
+  });
+  const SAVE_BUY = pos && pos >= 4 ? ["glimmer_cape", "force_staff"] : ["black_king_bar", "sphere"];
+  const fixesFor = (d) => {
+    const fx = [];
+    if (d.ready && d.ready.length) fx.push({ t: "useItem", item: d.ready.includes("black_king_bar") ? "black_king_bar" : d.ready[0] });
+    if ((d.disabled === "stun" || d.disabled === "hex") && !(d.owned || []).some((k) => ["black_king_bar", "sphere", "lotus_orb", "aeon_disk"].includes(k)) && !(d.ready || []).length) fx.push({ t: "buy", item: SAVE_BUY[0], why: d.disabled });
+    if (d.fight && d.fight.enemies >= 3 && d.fight.allies <= 1) fx.push({ t: "alone" });
+    else if (d.region && d.region.side && d.region.side !== side && (d.region.area === "jungle" || d.region.area === "base") && !d.smoked) fx.push({ t: "deep" });
+    if (d.secs != null && d.secs <= 2 && !fx.length) fx.push({ t: "burst" });
+    if (d.noTp) fx.push({ t: "tp" });
+    if ((d.unrel || 0) >= 400) fx.push({ t: "spend", v: d.unrel });
+    return fx.slice(0, 3);
+  };
+  const deathsOut = (lv && lv.deaths.length ? lv.deaths.map((d) => ({ ...d, time: d.t })) : odDeaths.map((d) => ({ time: d.time }))).map((d) => {
+    const near = odDeaths.filter((o) => Math.abs(o.time - d.time) <= 4).map((o) => o.by);
+    const f = fights.find((x) => d.time >= x.start - 2 && d.time <= x.end + 2);
+    const out = { ...d, by: near.length ? near : d.by ? [d.by] : [], fight: f ? { allies: f.allies, enemies: f.enemies } : null };
+    out.fix = fixesFor(out);
+    return out;
+  });
+  deathsOut.sort((a, b) => a.time - b.time);
+  if (deathsOut.length) r.deathReview = deathsOut;
+
+  // ---- goals you set before the game ----
+  const goalsSet = (lv && lv.goals) || null;
+  if (goalsSet) {
+    const src = lv || { samples: (lhMine || []).map((v, mi) => ({ t: mi * 60, lh: v, gpm: meP.gold_per_min })), deaths: deathsOut.map((d) => ({ t: d.time })), items: {}, tp: null };
+    if (lv && lv.samples.length) lv.samples[lv.samples.length - 1].gpm = meP.gold_per_min;   // the final GPM from Dota
+    r.goals = live.evalGoals(goalsSet, src, true);
+  }
+
+  // ---- what to work on: the 1-3 biggest things, with a number to aim for ----
+  const work = [];
+  const lh10 = lhMine && lhMine[10] != null ? lhMine[10] : null;
+  if (pos && pos <= 3 && lh10 != null && lCurve && lCurve.med[10] && lh10 < lCurve.med[10] * 0.85) work.push({ t: "lh10", v: lh10, target: lCurve.med[10], top: lCurve.top[10], score: 0.4 + (lCurve.med[10] - lh10) / lCurve.med[10] });
+  const early = deathsOut.filter((d) => d.time < 600).length;
+  if (early >= 2) work.push({ t: "earlyDeaths", v: early, score: 0.4 + early * 0.1 });
+  const unused = deathsOut.filter((d) => d.ready && d.ready.length);
+  if (unused.length >= 2) { const c = {}; for (const d of unused) for (const k of d.ready) c[k] = (c[k] || 0) + 1; work.push({ t: "useItems", v: unused.length, item: Object.entries(c).sort((a, b) => b[1] - a[1])[0][0], score: 0.55 }); }
+  const deep = deathsOut.filter((d) => d.fix.some((f) => f.t === "deep" || f.t === "alone")).length;
+  if (deep >= 3) work.push({ t: "deep", v: deep, of: deathsOut.length, score: 0.5 });
+  const noTp = deathsOut.filter((d) => d.noTp).length;
+  if (noTp >= 2) work.push({ t: "tp", v: noTp, score: 0.35 });
+  const lost = deathsOut.reduce((t, d) => t + (d.unrel || 0), 0);
+  if (lost >= 1000) work.push({ t: "spend", v: lost, score: 0.3 });
+  const gr = Object.fromEntries(r.grades.map((g) => [g.k, g]));
+  if ((!pos || pos <= 3) && gr.gold.g && "DF".includes(gr.gold.g)) work.push({ t: "farm", g: gr.gold.g, pct: gr.gold.pct, score: 0.45 });
+  if ((!pos || pos <= 3) && gr.dmg.g && "DF".includes(gr.dmg.g) && gr.gold.g && !"DF".includes(gr.gold.g)) work.push({ t: "fight", g: gr.dmg.g, pct: gr.dmg.pct, score: 0.35 });
+  const late = notes.find((n) => n.t === "itemLate");
+  if (late) work.push({ t: "item", item: late.item, time: late.time, usual: late.usual, score: 0.3 });
+  if (base && base.deaths != null && meP.deaths - base.deaths >= 3 && early < 2) work.push({ t: "deaths", v: meP.deaths, mine: Math.round(base.deaths), score: 0.45 });
+  r.workOn = work.sort((a, b) => b.score - a.score).slice(0, 3);
+  const itemName = (k) => (K.ITEMS() && K.ITEMS().byKey[k] && K.ITEMS().byKey[k].dname) || k;
+  r.itemNames = {};
+  for (const d of deathsOut) for (const k of [...(d.ready || []), ...d.fix.map((f) => f.item).filter(Boolean)]) r.itemNames[k] = itemName(k);
+  for (const w of r.workOn) if (w.item) r.itemNames[w.item] = itemName(w.item);
 
   // the other nine
   r.players = m.players.filter((p) => p !== meP).map((p) => ({
@@ -339,6 +408,76 @@ async function myMatches() {
     won: (m.player_slot < 128) === m.radiant_win, kda: [m.kills, m.deaths, m.assists] }));
 }
 
+// ---------- your rank, cached ----------
+let rankCache = { at: 0, v: null };
+function rank() {
+  if (!me.accountId) return null;
+  if (Date.now() - rankCache.at > 6 * H) {
+    rankCache.at = Date.now();
+    od.get(`/players/${me.accountId}`, { ttl: 6 * H }).then((p) => { rankCache.v = p ? p.rank_tier : null; }).catch(() => {});
+  }
+  return rankCache.v;
+}
+
+// ---------- 6. history and trends: habits that repeat across your matches ----------
+function savedReports() {
+  try { return fs.readdirSync(REPORTS).filter((f) => f.endsWith(".json")).map((f) => load("reports/" + f, null)).filter((x) => x && x.start).sort((a, b) => b.start - a.start); } catch { return []; }
+}
+async function trends() {
+  if (!me.accountId) return null;
+  const F = ["hero_id", "kills", "deaths", "assists", "gold_per_min", "last_hits", "duration", "start_time", "radiant_win", "player_slot", "lobby_type"];
+  const ms = (await od.get(`/players/${me.accountId}/matches?limit=40&${F.map((f) => "project=" + f).join("&")}`, { ttl: 10 * 60e3 })) || [];
+  const won = (m) => (m.player_slot < 128) === m.radiant_win;
+  const mean = (xs, f) => (xs.length ? xs.reduce((t, m) => t + f(m), 0) / xs.length : null);
+  const a = ms.slice(0, 10), b = ms.slice(10, 20);
+  const cards = [];
+  if (a.length >= 5) {
+    cards.push({ id: "form", w: a.filter(won).length, n: a.length, prevW: b.filter(won).length, prevN: b.length });
+    if (b.length >= 5) {
+      cards.push({ id: "deaths", now: +mean(a, (m) => m.deaths).toFixed(1), before: +mean(b, (m) => m.deaths).toFixed(1) });
+      cards.push({ id: "gpm", now: Math.round(mean(a, (m) => m.gold_per_min)), before: Math.round(mean(b, (m) => m.gold_per_min)) });
+    }
+  }
+  const long = ms.filter((m) => m.duration >= 45 * 60), short = ms.filter((m) => m.duration < 30 * 60);
+  if (long.length >= 4) cards.push({ id: "long", w: long.filter(won).length, n: long.length, sw: short.filter(won).length, sn: short.length });
+  const byHero = {};
+  for (const m of ms) { const h = (byHero[m.hero_id] = byHero[m.hero_id] || { n: 0, w: 0 }); h.n++; if (won(m)) h.w++; }
+  const hs = Object.entries(byHero).filter(([, h]) => h.n >= 3).map(([hid, h]) => ({ ...h, key: heroOf(+hid).key, name: heroOf(+hid).name })).sort((x, y) => y.w / y.n - x.w / x.n);
+  if (hs.length >= 2) cards.push({ id: "heroes", best: hs[0], worst: hs[hs.length - 1] });
+
+  // from the games the app watched live: where and how you die
+  const lives = live.all().filter((r) => r.deaths && r.samples && r.samples.length > 30);
+  const deaths = lives.flatMap((r) => r.deaths.map((d) => ({ ...d, team: r.team })));
+  if (deaths.length >= 5) {
+    const where = {};
+    for (const d of deaths) if (d.region) { const k = d.region.area === "base" ? "base" : (d.region.side === d.team ? "own" : "enemy") + ":" + d.region.area; where[k] = (where[k] || 0) + 1; }
+    const top = Object.entries(where).sort((x, y) => y[1] - x[1])[0];
+    if (top) cards.push({ id: "where", k: top[0], v: top[1], n: deaths.length });
+    const ready = deaths.filter((d) => d.ready && d.ready.length).length;
+    if (ready >= 2) cards.push({ id: "unused", v: ready, n: deaths.length });
+    const noTp = deaths.filter((d) => d.noTp).length;
+    if (noTp >= 2) cards.push({ id: "noTp", v: noTp, n: deaths.length });
+    const early = deaths.filter((d) => d.t < 600).length;
+    cards.push({ id: "early", v: +(early / lives.length).toFixed(1), games: lives.length });
+  }
+  // from the after-match reports: lanes, last hits at 10, late items
+  const reps = savedReports().slice(0, 20);
+  const lanes = reps.map((r) => (r.notes || []).find((n) => /^lane(Won|Lost|Even)$/.test(n.t))).filter(Boolean);
+  if (lanes.length >= 4) cards.push({ id: "lanes", won: lanes.filter((n) => n.t === "laneWon").length, lost: lanes.filter((n) => n.t === "laneLost").length, n: lanes.length });
+  const lh = reps.map((r) => (r.lane && r.lane.lh10 != null ? r.lane.lh10 : r.rankLh && r.rankLh.you[10] != null ? r.rankLh.you[10] : null)).filter((v) => v != null);
+  if (lh.length >= 4) { const h = Math.ceil(lh.length / 2); cards.push({ id: "lh10", now: Math.round(mean(lh.slice(0, h), (v) => v)), before: Math.round(mean(lh.slice(h), (v) => v)), n: lh.length }); }
+  const late = reps.filter((r) => (r.notes || []).some((n) => n.t === "itemLate")).length;
+  if (reps.length >= 4 && late >= 2) cards.push({ id: "itemsLate", v: late, n: reps.length });
+  const work = {};
+  for (const r of reps) for (const w of r.workOn || []) work[w.t] = (work[w.t] || 0) + 1;
+  const topWork = Object.entries(work).sort((x, y) => y[1] - x[1])[0];
+  if (topWork && topWork[1] >= 2) cards.push({ id: "repeat", t: topWork[0], v: topWork[1], n: reps.length });
+  return { n: ms.length, liveGames: lives.length, reports: reps.length, cards };
+}
+function goalHistory() {
+  return savedReports().filter((r) => r.goals && r.goals.length).slice(0, 10).map((r) => ({ matchId: r.matchId, start: r.start, hero: r.hero, won: r.won, goals: r.goals.map((g) => ({ type: g.type, value: g.value, item: g.item, now: g.now, ok: g.ok })) }));
+}
+
 // ---------- 5. profile + MMR tracker ----------
 // Valve does not publish MMR. You type your real MMR once (from your Dota profile); after that every ranked
 // game adds or removes perGame. Without it we start from OpenDota's own estimate (computed_mmr).
@@ -400,4 +539,4 @@ function state() {
 }
 
 if (me.accountId) { refreshPool(); seedPeers(); }
-module.exports = { setMe, getPool: () => pool, baseline, baselineAt, queueReport, report, player, metList, myMatches, state, profile, setMmr, onChange: (f) => (onChange = f) };
+module.exports = { setMe, getPool: () => pool, baseline, baselineAt, queueReport, report, player, metList, myMatches, state, profile, setMmr, rank, trends, goalHistory, onChange: (f) => (onChange = f) };

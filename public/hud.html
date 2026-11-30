@@ -7,21 +7,39 @@
   * { box-sizing:border-box; }
   html, body { margin:0; background:transparent; overflow:hidden; user-select:none; }
   body { font:11px/1.2 "Segoe UI", "Leelawadee UI", system-ui, sans-serif; color:#f4eaec; padding:4px; display:flex; flex-direction:column; align-items:flex-start; gap:4px; }
-  .strip { display:flex; align-items:center; gap:9px; height:22px; padding:0 4px 0 2px; border-radius:6px; background:rgba(5,5,15,.55); border:1px solid rgba(213,100,95,.35); white-space:nowrap; }
+  .strip { display:flex; align-items:center; gap:9px; height:22px; padding:0 4px 0 2px; border-radius:6px; background:rgba(5,5,15,.55); border:1px solid rgba(213,100,95,.35); white-space:nowrap; transition:border-color .3s, box-shadow .3s; }
+  .strip.nudge { border-color:#7fb3ff; box-shadow:0 0 10px rgba(127,179,255,.7); }
   .grip { -webkit-app-region:drag; width:12px; align-self:stretch; display:grid; place-items:center; color:#a98c98; font-size:9px; cursor:move; }
   .s u { text-decoration:none; color:#d5645f; font-size:9px; font-weight:700; margin-right:3px; letter-spacing:.03em; }
   .s b { font-variant-numeric:tabular-nums; font-size:11.5px; }
   .s em { font-style:normal; font-size:9.5px; margin-left:2px; font-variant-numeric:tabular-nums; } .s em.up { color:#58c26a; } .s em.down { color:#e6a15c; }
+  .badge { font-size:9.5px; font-weight:700; color:#e6a15c; border:1px solid rgba(230,161,92,.6); border-radius:4px; padding:0 3px; }
   .more { background:none; border:0; color:#a98c98; font-size:11px; padding:0 2px; cursor:pointer; }
-  .more:hover { color:#f4eaec; }
+  .more:hover, .more.on { color:#f4eaec; }
   .pops { display:flex; flex-direction:column; gap:3px; }
-  .pop { display:flex; align-items:center; gap:7px; padding:3px 9px 3px 3px; border-radius:7px; background:rgba(46,31,47,.6); border:1px solid rgba(213,100,95,.55); animation:in .25s ease-out; }
+  .pop { display:flex; align-items:center; gap:7px; padding:3px 9px 3px 3px; border-radius:7px; background:rgba(46,31,47,.6); border:1px solid rgba(213,100,95,.55); animation:in .25s ease-out; max-width:330px; }
   .pop img, .pop i { width:36px; height:26px; border-radius:4px; object-fit:cover; flex:none; }
   .pop i { display:grid; place-items:center; font-style:normal; font-size:16px; background:rgba(5,5,15,.5); }
   .pop span { font-size:11.5px; font-weight:600; }
   .pop b { font-size:13px; font-variant-numeric:tabular-nums; color:#d5645f; margin-left:2px; }
   .pop.now { background:rgba(147,57,61,.7); } .pop.now b { color:#fff; }
+  .pop.remind { border-color:rgba(127,179,255,.55); background:rgba(20,28,46,.62); }
+  .pop.urgent { background:rgba(170,30,40,.78); border-color:#ff6b6b; animation:in .2s ease-out, blink .7s ease-in-out infinite alternate; }
+  .pop.urgent span { font-size:12.5px; }
+  .pop.skill { border-color:rgba(88,194,106,.6); background:rgba(18,40,26,.66); }
   @keyframes in { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }
+  @keyframes blink { to { background:rgba(110,20,28,.6); } }
+  .hint { width:330px; border-radius:8px; background:rgba(5,5,15,.7); border:1px solid rgba(213,100,95,.45); padding:6px 7px; display:flex; flex-direction:column; gap:5px; animation:in .25s ease-out; }
+  .hint h4 { margin:0; font-size:9.5px; font-weight:700; color:#d5645f; letter-spacing:.05em; text-transform:uppercase; display:flex; justify-content:space-between; }
+  .hint h4 small { color:#a98c98; font-weight:400; text-transform:none; letter-spacing:0; }
+  .its { display:grid; grid-template-columns:repeat(3,1fr); gap:5px; }
+  .it { display:flex; gap:5px; align-items:center; min-width:0; }
+  .it img { width:32px; height:24px; border-radius:3px; object-fit:cover; flex:none; }
+  .it div { min-width:0; } .it b { display:block; font-size:10.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .it small { display:block; font-size:9.5px; color:#a98c98; white-space:nowrap; }
+  .sk { display:flex; flex-direction:column; gap:2px; font-size:10.5px; }
+  .sk div { display:flex; gap:6px; } .sk u { text-decoration:none; color:#a98c98; width:34px; flex:none; } .sk em { font-style:normal; color:#a98c98; margin-left:auto; }
+  .ctr { display:flex; gap:8px; flex-wrap:wrap; }
 </style>
 </head>
 <body>
@@ -32,22 +50,50 @@
   <span class="s"><u>LH</u><b id="lh">0</b></span>
   <span class="s"><u>DN</u><b id="dn">0</b></span>
   <span class="s"><u>KDA</u><b id="kda">0/0/0</b></span>
+  <span class="badge" id="bbBadge" hidden>BB</span>
+  <button class="more" id="hintBtn" title="Item / skill hints (Ctrl+Alt+I)">💡</button>
   <button class="more" id="more" title="Draft Coach">☰</button>
 </div>
 <div class="pops" id="pops"></div>
+<div class="hint" id="hint" hidden></div>
 <script>
 const L = {
   th: { bounty: "Bounty rune", water: "Water rune", power: "Power rune", wisdom: "Shrine of Wisdom", lotus: "Lotus", tormentor: "Tormentor เกิด", night: "เข้ากลางคืน", day: "เข้ากลางวัน",
-    aegis: "Aegis หมดอายุ", roshMin: "Roshan อาจเกิดแล้ว", roshMax: "Roshan เกิดแน่นอน", tormRe: "Tormentor เกิดใหม่", now: "ตอนนี้!" },
+    aegis: "Aegis หมดอายุ", roshMin: "Roshan อาจเกิดแล้ว", roshMax: "Roshan เกิดแน่นอน", tormRe: "Tormentor เกิดใหม่", now: "ตอนนี้!", ally: " (ทีมเรา)", enemy: " (ศัตรู)",
+    stack: "Stack: ตีแคมป์ราว :53–:55 (ancient :53)",
+    tp: () => "ไม่มี TP — ซื้อเลย", bb: v => "เงิน buyback ไม่พอ (ขาด " + v.need + ")", ward: () => "มีวอร์ดในตัว — วางเลย", stash: v => "มีของใน stash " + v.n + " ชิ้น — ส่งของ",
+    neutral: v => "ใส่ " + (v.name || v.item) + " ในช่อง neutral", unrel: v => "ทอง unreliable " + v.gold + " — ใช้ก่อนตาย", lowhp: v => "เลือดเหลือ " + v.pct + "%!",
+    silence: v => "โดน silence — กด " + (v.name || v.item), disarm: v => "โดน disarm — กด " + (v.name || v.item),
+    building: v => bld(v, "th") + " โดนตี (" + v.pct + "%)", throne: () => "Ancient ของเราโดนตี!", skill: v => "เลเวล " + v.lvl + ": อัป " + v.name + " (" + v.pct + "%)",
+    lane: { top: "เลนบน", mid: "เลนกลาง", bot: "เลนล่าง", base: "ฐาน" }, melee: "ค่ายทหาร (melee)", range: "ค่ายทหาร (ranged)",
+    nextT: "ไอเทมถัดไป", nextOf: n => "จาก " + n + " เกมบนฮีโร่นี้", next: p => p + "% ซื้อต่อ", rank: t => "แรงค์คุณ ~" + t, pro: t => "โปร ~" + t,
+    ctrT: "ไอเทมแก้ทาง", skillT: "สกิลที่คนส่วนใหญ่อัป", lv: "Lv", talent: "ทาเลนต์", noData: "กำลังโหลดบิลด์ของฮีโร่นี้…" },
   en: { bounty: "Bounty runes", water: "Water runes", power: "Power rune", wisdom: "Shrine of Wisdom", lotus: "Lotus", tormentor: "Tormentor spawns", night: "Night falls", day: "Day breaks",
-    aegis: "Aegis expires", roshMin: "Roshan may be back", roshMax: "Roshan is up", tormRe: "Tormentor respawns", now: "now!" },
+    aegis: "Aegis expires", roshMin: "Roshan may be back", roshMax: "Roshan is up", tormRe: "Tormentor respawns", now: "now!", ally: " (ours)", enemy: " (enemy)",
+    stack: "Stack: hit the camp at about :53–:55 (ancients :53)",
+    tp: () => "No TP scroll — buy one", bb: v => "No buyback gold (need " + v.need + " more)", ward: () => "You're holding a ward — place it", stash: v => v.n + " item(s) in your stash — courier them",
+    neutral: v => "Put " + (v.name || v.item) + " in your neutral slot", unrel: v => v.gold + " unreliable gold — spend it before you die", lowhp: v => "Low HP: " + v.pct + "%!",
+    silence: v => "Silenced — use " + (v.name || v.item), disarm: v => "Disarmed — use " + (v.name || v.item),
+    building: v => bld(v, "en") + " under attack (" + v.pct + "%)", throne: () => "Your Ancient is under attack!", skill: v => "Level " + v.lvl + ": take " + v.name + " (" + v.pct + "%)",
+    lane: { top: "Top", mid: "Mid", bot: "Bottom", base: "Base" }, melee: "melee barracks", range: "ranged barracks",
+    nextT: "Next items", nextOf: n => "from " + n + " games on this hero", next: p => p + "% buy it next", rank: t => "your rank ~" + t, pro: t => "pros ~" + t,
+    ctrT: "Counter items", skillT: "Most taken skills", lv: "Lv", talent: "Talent", noData: "Loading this hero's builds…" },
 };
+const MUTE_OF = { silence: "dispel", disarm: "dispel", throne: "building" };
 const ICON = { bounty: "bottle_bounty", water: "bottle_water", power: "bottle_doubledamage", wisdom: "tome_of_knowledge", lotus: "famango", tormentor: "aghanims_shard", tormRe: "aghanims_shard",
   aegis: "aegis", roshMin: "roshans_banner", roshMax: "roshans_banner" };
-const EMOJI = { night: "🌙", day: "☀️" };
-const ls = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
+const EMOJI = { night: "🌙", day: "☀️", stack: "⏱", buyback: "↺", unrel: "🪙", lowhp: "❤", tower: "🏰", throne: "🏛", skill: "⬆" };
+const CDN = k => "https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/items/" + k + ".png";
+const LOCAL = new Set(Object.values(ICON).concat(["black_king_bar", "manta", "lotus_orb", "satanic", "cyclone", "wind_waker", "guardian_greaves", "disperser"]));
+const ls = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } };
 const mmss = s => { const n = Math.max(0, Math.round(s)); return Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0"); };
-let last = {}, clockBase = 0, clockAt = 0, clockSeen = null, live = null, matchSeen = null;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function bld(v, lang) {
+  const t = L[lang], lane = t.lane[v.lane] || v.lane;
+  if (v.kind === "tower") return lang === "th" ? "ป้อม T" + v.tier + " " + lane : lane + " T" + v.tier;
+  return lang === "th" ? t[v.kind] + " " + lane : lane + " " + t[v.kind];
+}
+let last = {}, clockBase = 0, clockAt = 0, clockSeen = null, live = null, matchSeen = null, hintOn = false;
 const alerted = new Set();
 const clockNow = () => clockBase + (last.game.paused ? 0 : Math.min(3, (performance.now() - clockAt) / 1000));
 
@@ -56,55 +102,102 @@ function upcoming(c) {
   const m = last.manual || {};
   for (const ev of tm.events) {
     if (muted.has(ev.id) || (ev.id === "tormentor" && m.torm != null)) continue;
+    if (ev.id === "stack" && !((last.myPos || 0) >= 4)) continue;
     const at = ev.at ? ev.at.find(a => a > c - 5) : ev.first + Math.max(0, Math.ceil((c - 5 - ev.first) / ev.every)) * ev.every;
     if (at == null) continue;
-    out.push({ id: ev.id === "daynight" ? ((at / ev.every) % 2 === 1 ? "night" : "day") : ev.id, t: at, lead: ev.lead });
+    const lead = +ls("lead:" + ev.id, String(ev.lead));
+    out.push({ id: ev.id === "daynight" ? ((at / ev.every) % 2 === 1 ? "night" : "day") : ev.id, t: at, lead });
   }
   if (m.rosh != null) for (const [id, at] of [["aegis", m.rosh + tm.roshan.aegis], ["roshMin", m.rosh + tm.roshan.respawnMin], ["roshMax", m.rosh + tm.roshan.respawnMax]])
-    if (at > c - 5) out.push({ id, t: at, lead: 30 });
+    if (at > c - 5) out.push({ id, t: at, lead: 30, team: id === "aegis" ? m.aegisTeam : null });
   if (m.torm != null && m.torm + tm.tormentorRespawn > c - 5) out.push({ id: "tormRe", t: m.torm + tm.tormentorRespawn, lead: 60 });
   return out.filter(o => o.t - c <= o.lead).sort((a, b) => a.t - b.t);
 }
+// reminders and urgent prompts from the server (it watches your hero)
+function liveAlerts(c) {
+  const muted = new Set(ls("muted", "").split(","));
+  return (last.game.alerts || []).filter(a => !muted.has(MUTE_OF[a.k] || a.k) && (a.ttl == null || c - a.since < a.ttl))
+    .sort((a, b) => (b.urgent ? 1 : 0) - (a.urgent ? 1 : 0));
+}
 
 let audio = null;
-function beep() {
+function beep(urgent) {
   if (ls("sound", "1") !== "1") return;
   try {
     audio = audio || new AudioContext();
-    [0, 0.18].forEach(d => {
+    (urgent ? [0, 0.14, 0.28] : [0, 0.18]).forEach(d => {
       const o = audio.createOscillator(), g = audio.createGain();
-      o.frequency.value = 880; o.connect(g); g.connect(audio.destination);
-      g.gain.setValueAtTime(0.1, audio.currentTime + d); g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + d + 0.15);
-      o.start(audio.currentTime + d); o.stop(audio.currentTime + d + 0.16);
+      o.frequency.value = urgent ? 1050 : 880; o.connect(g); g.connect(audio.destination);
+      g.gain.setValueAtTime(urgent ? 0.13 : 0.1, audio.currentTime + d); g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + d + 0.12);
+      o.start(audio.currentTime + d); o.stop(audio.currentTime + d + 0.13);
     });
   } catch {}
 }
+const iconHtml = k => !k ? "<i>•</i>" : EMOJI[k] ? "<i>" + EMOJI[k] + "</i>"
+  : '<img src="' + (LOCAL.has(k) ? "/items/" + k + ".png" : CDN(k)) + '" alt="" onerror="this.outerHTML=\'<i>•</i>\'">';
 
 let popKey = "";
 function tick() {
   const g = last.game;
   if (!g || !last.timings) return;
-  const t = L[ls("lang", "th") === "en" ? "en" : "th"], c = clockNow();
-  const due = upcoming(c).slice(0, 4);
+  const lang = ls("lang", "th") === "en" ? "en" : "th", t = L[lang], c = clockNow();
+  const due = upcoming(c).slice(0, 3);
+  const al = liveAlerts(c).slice(0, 4);
   const pops = document.getElementById("pops");
-  const key = due.map(o => o.id + o.t).join("|");
+  const items = al.map(a => ({ key: "a:" + a.id + ":" + a.since, a })).concat(due.map(o => ({ key: "t:" + o.id + o.t + (o.team || ""), o })));
+  const key = items.map(x => x.key).join("|") + lang;
   if (key !== popKey) {   // rebuild only when the set changes, so the fade-in does not replay every tick
     popKey = key;
-    pops.innerHTML = due.map(o => `<div class="pop">${ICON[o.id] ? `<img src="/items/${ICON[o.id]}.png" alt="">` : `<i>${EMOJI[o.id] || "•"}</i>`}<span>${t[o.id]}</span><b></b></div>`).join("");
+    pops.innerHTML = items.map(x => {
+      if (x.a) { const a = x.a, txt = t[a.k] ? t[a.k](a.v || {}) : a.k; return '<div class="pop ' + (a.urgent ? "urgent" : a.k === "skill" ? "skill" : "remind") + '">' + iconHtml(a.icon) + "<span>" + esc(txt) + "</span></div>"; }
+      const o = x.o;
+      return '<div class="pop">' + (ICON[o.id] ? '<img src="/items/' + ICON[o.id] + '.png" alt="">' : "<i>" + (EMOJI[o.id] || "•") + "</i>") + "<span>" + esc(t[o.id] + (o.team ? t[o.team] : "")) + "</span><b></b></div>";
+    }).join("");
   }
-  due.forEach((o, i) => {
-    const el = pops.children[i], now = o.t - c <= 0;
-    el.classList.toggle("now", now);
-    el.lastElementChild.textContent = now ? t.now : mmss(o.t - c);
-    if (!alerted.has(o.id + o.t)) { alerted.add(o.id + o.t); if (c > -80) beep(); }
+  items.forEach((x, i) => {
+    const el = pops.children[i];
+    if (x.o) { const now = x.o.t - c <= 0; el.classList.toggle("now", now); el.lastElementChild.textContent = now ? t.now : mmss(x.o.t - c); }
+    if (!alerted.has(x.key)) { alerted.add(x.key); if (c > -80) beep(x.a && x.a.urgent); }
   });
+  document.getElementById("bbBadge").hidden = !(g.alerts || []).some(a => a.k === "bb");
+  // gentle "look at the map" glow on the strip
+  const every = +ls("mapNudge", "0");
+  if (every > 0 && c > 0) document.getElementById("strip").classList.toggle("nudge", (c % every) < 1.6);
 }
 setInterval(tick, 250);
+
+// items and skills: when you are dead, in your base, or on the hotkey / 💡 button
+let hintKey = "";
+function renderHint() {
+  const g = last.game, el = document.getElementById("hint");
+  const show = !!g && (hintOn || g.dead || g.inBase);
+  document.getElementById("hintBtn").classList.toggle("on", hintOn);
+  if (!show) { el.hidden = true; hintKey = ""; return; }
+  const lang = ls("lang", "th") === "en" ? "en" : "th", t = L[lang], h = g.hints || {};
+  const pos = last.myPos || 0, want = pos >= 4 ? "sup" : pos >= 1 ? "core" : null;
+  const ctr = (g.items || []).filter(i => !want || i.who === "any" || i.who === want).slice(0, 3);
+  let html = "";
+  if (h.items && h.items.length) html += "<h4>" + esc(t.nextT) + "<small>" + esc(t.nextOf(h.items[0].of)) + '</small></h4><div class="its">' + h.items.map(x =>
+    '<div class="it"><img src="' + CDN(x.key) + '" alt="" onerror="this.style.visibility=\'hidden\'"><div><b>' + esc(x.name) + "</b><small>" + esc(t.next(x.pct)) + "</small><small>" +
+    esc(x.rankTime != null ? t.rank(mmss(x.rankTime)) : x.proTime != null ? t.pro(mmss(x.proTime)) : "") + "</small></div></div>").join("") + "</div>";
+  if (ctr.length) html += "<h4>" + esc(t.ctrT) + '</h4><div class="ctr">' + ctr.map(x => '<div class="it"><img src="/items/' + x.key + '.png" alt="" onerror="this.src=\'' + CDN(x.key) + '\'"><div><b>' + esc(x.name) + "</b></div></div>").join("") + "</div>";
+  const lvl = g.level || 0;
+  const tal = (h.talents || []).find(x => x.lvl > lvl && x.lvl <= lvl + 4 && x.options.some(o => o.pct != null));
+  if ((h.skills && h.skills.length) || tal) {
+    html += "<h4>" + esc(t.skillT) + "<small>" + (h.n ? h.n + "" : "") + '</small></h4><div class="sk">' + (h.skills || []).filter(x => !tal || x.lvl !== tal.lvl).slice(0, 3).map(x =>
+      "<div><u>" + t.lv + " " + x.lvl + "</u><span>" + esc(x.name) + "</span><em>" + x.pct + "%</em></div>").join("");
+    if (tal) { const best = tal.options.slice().sort((a, b) => (b.pct || 0) - (a.pct || 0))[0]; html += "<div><u>" + t.lv + " " + tal.lvl + "</u><span>" + esc(t.talent + ": " + best.name) + "</span><em>" + best.pct + "%</em></div>"; }
+    html += "</div>";
+  }
+  if (!html) html = '<small style="color:#a98c98">' + esc(t.noData) + "</small>";
+  if (html !== hintKey) { hintKey = html; el.innerHTML = html; }
+  el.hidden = false;
+}
 
 function onData() {
   const g = last.game, isLive = !!g;
   if (isLive !== live) { live = isLive; if (window.desktop && window.desktop.hudLive) window.desktop.hudLive(isLive); }
-  if (!g) return;
+  if (!g) { renderHint(); return; }
   if (last.gsi.matchid !== matchSeen) { matchSeen = last.gsi.matchid; alerted.clear(); }
   if (g.clock !== clockSeen) { clockSeen = g.clock; clockBase = g.clock; clockAt = performance.now(); }
   document.getElementById("gpm").textContent = g.gpm;
@@ -120,13 +213,16 @@ function onData() {
   }
   document.getElementById("lh").textContent = g.lh;
   document.getElementById("dn").textContent = g.dn;
-  document.getElementById("kda").textContent = `${g.k}/${g.d}/${g.a}`;
+  document.getElementById("kda").textContent = g.k + "/" + g.d + "/" + g.a;
   tick();
+  renderHint();
 }
 const es = new EventSource("/events");
 es.onmessage = e => { last = JSON.parse(e.data); onData(); };
 es.onerror = () => { last = {}; onData(); };
 
+document.getElementById("hintBtn").addEventListener("click", () => { hintOn = !hintOn; renderHint(); });
+if (window.desktop && window.desktop.onHotkey) window.desktop.onHotkey(k => { if (k === "hints") { hintOn = !hintOn; renderHint(); } });
 // the window is click-through except over the strip
 if (window.desktop && window.desktop.hudMouse) {
   const strip = document.getElementById("strip");

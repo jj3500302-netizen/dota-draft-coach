@@ -48,7 +48,13 @@
       "!data/collect-state.json",
       "!data/update-log.json",
       "!data/*.tmp",
-      "!data/mmr.json"
+      "!data/mmr.json",
+      "!data/live{,/**}",
+      "!data/crowd.jsonl",
+      "!data/crowd-state.json",
+      "!data/herobuild-*.json",
+      "!data/prefs.json",
+      "!data/goals.json"
     ],
     "win": {
       "target": [

@@ -1,5 +1,5 @@
 // Desktop app window (Electron). Starts the Draft Coach server in-process and shows its page.
-const { app, BrowserWindow, ipcMain, screen, clipboard } = require("electron");
+const { app, BrowserWindow, ipcMain, screen, clipboard, globalShortcut } = require("electron");
 const path = require("path");
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -61,9 +61,9 @@ else {
     const hudFile = path.join(app.getPath("userData"), "hud-pos.json");
     const pb = screen.getPrimaryDisplay().bounds, hk = pb.width / 1920;
     let hudPos = { x: pb.x + pb.width - 330, y: pb.y + Math.round(70 * hk) };
-    try { const p = JSON.parse(fs.readFileSync(hudFile, "utf8")); if (onScreen({ ...p, width: 320, height: 180 })) hudPos = p; } catch {}
+    try { const p = JSON.parse(fs.readFileSync(hudFile, "utf8")); if (onScreen({ ...p, width: 340, height: 180 })) hudPos = p; } catch {}
     hud = new BrowserWindow({
-      width: 320, height: 180, x: hudPos.x, y: hudPos.y, show: false,
+      width: 345, height: 520, x: hudPos.x, y: hudPos.y, show: false,
       frame: false, transparent: true, resizable: false, hasShadow: false, skipTaskbar: true, focusable: false, alwaysOnTop: true,
       webPreferences: { preload: path.join(__dirname, "preload.js"), backgroundThrottling: false },
     });
@@ -78,6 +78,12 @@ else {
     ipcMain.on("hud-mouse", (_e, inside) => hud.setIgnoreMouseEvents(!inside, { forward: true }));
     ipcMain.on("hud-toggle-main", () => { hiddenForGame = false; if (win.isVisible()) win.hide(); else win.showInactive(); });
     win.on("closed", () => app.quit());
+
+    // hotkeys that work while Dota has focus: Ctrl+Alt+1-5 position, Ctrl+Alt+0 back to "read from screen", Ctrl+Alt+I item hints
+    const hotkey = (k) => { for (const w of [win, hud]) if (w && !w.isDestroyed()) w.webContents.send("hotkey", k); };
+    for (let i = 0; i <= 5; i++) globalShortcut.register("CommandOrControl+Alt+" + i, () => hotkey("pos" + i));
+    globalShortcut.register("CommandOrControl+Alt+I", () => hotkey("hints"));
+    app.on("will-quit", () => globalShortcut.unregisterAll());
 
     ipcMain.on("pin", (_e, on) => win.setAlwaysOnTop(!!on, "screen-saver"));
     ipcMain.on("opacity", (_e, v) => { const o = Math.min(1, Math.max(0.3, +v || 1)); win.setOpacity(o); hud.setOpacity(o); });

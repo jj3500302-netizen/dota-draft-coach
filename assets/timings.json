@@ -8,7 +8,8 @@
     { "id": "wisdom", "first": 420, "every": 420, "lead": 40 },
     { "id": "lotus", "first": 180, "every": 180, "lead": 25 },
     { "id": "tormentor", "at": [1200], "lead": 60 },
-    { "id": "daynight", "first": 300, "every": 300, "lead": 20 }
+    { "id": "daynight", "first": 300, "every": 300, "lead": 20 },
+    { "id": "stack", "first": 53, "every": 60, "lead": 6 }
   ],
   "roshan": { "respawnMin": 480, "respawnMax": 660, "aegis": 300 },
   "tormentorRespawn": 600

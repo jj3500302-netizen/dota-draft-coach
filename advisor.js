@@ -76,7 +76,10 @@ const stats = () => S || build();
 // allies/enemies/unavailable: arrays of hero ids
 // pos: 1-5 = the position we will play (only heroes played there are suggested); 0/undefined = any
 // pool: your own games per hero {heroId: {games, win}} (null = unknown, no personal weighting)
-function advise({ allies = [], enemies = [], unavailable = [], pos = 0, pool = null }, top = 8) {
+// weights: how much each part counts (0-2, default 1): counter, synergy, winrate, pos, pool
+const W0 = { counter: 1, synergy: 1, winrate: 1, pos: 1, pool: 1 };
+function advise({ allies = [], enemies = [], unavailable = [], pos = 0, pool = null, weights = null }, top = 8) {
+  const w = { ...W0, ...(weights || {}) };
   const s = stats();
   const taken = new Set([...allies, ...enemies, ...unavailable]);
   const roleCount = {};
@@ -100,8 +103,24 @@ function advise({ allies = [], enemies = [], unavailable = [], pos = 0, pool = n
     const mine = pool ? pool[h.id] || { games: 0, win: 0 } : null;
     const personal = !mine ? 0 : ((mine.win + 5) / (mine.games + 10) - 0.5) * 0.15 +
       (mine.games >= 20 ? 0.015 : mine.games >= 5 ? 0.008 : mine.games >= 1 ? -0.01 : -0.03);
-    const score = personal + counters.reduce((t, c) => t + c.v, 0) + synergies.reduce((t, c) => t + c.v, 0) + base * 0.5 +
-      roleBonus.length * 0.004 - (tooManyCores ? 0.012 : 0);
+    // each part on its own, so the biggest one can be shown as "the main reason"
+    const part = {
+      counter: counters.reduce((t, c) => t + c.v, 0) * w.counter,
+      synergy: synergies.reduce((t, c) => t + c.v, 0) * w.synergy,
+      winrate: base * 0.5 * w.winrate,
+      pos: share != null ? (share - 0.5) * 0.02 * w.pos : 0,
+      pool: personal * w.pool,
+    };
+    const score = part.counter + part.synergy + part.winrate + part.pos + part.pool + roleBonus.length * 0.004 - (tooManyCores ? 0.012 : 0);
+    const [mk, mv] = Object.entries(part).sort((a, b) => b[1] - a[1])[0];
+    let main = null;
+    if (mv > 0.001) {
+      if (mk === "counter") { const c = [...counters].sort((x, y) => y.v - x.v)[0]; main = { t: "counter", hero: byId.get(c.id).name, v: c.v, n: counters.filter((x) => x.v >= 0.01).length }; }
+      else if (mk === "synergy") { const c = [...synergies].sort((x, y) => y.v - x.v)[0]; main = { t: "synergy", hero: byId.get(c.id).name, v: c.v }; }
+      else if (mk === "winrate") main = { t: "winrate", v: s.wr[h.id] };
+      else if (mk === "pos") main = { t: "pos", v: share };
+      else main = { t: "pool", g: mine.games, w: mine.games ? Math.round(mine.win / mine.games * 100) : 0 };
+    } else if (roleBonus.length) main = { t: "need", role: roleBonus[0] };
     const reasons = [];
     for (const c of [...counters].sort((x, y) => y.v - x.v)) if (c.v >= 0.01) reasons.push({ t: "counter", hero: byId.get(c.id).name, v: c.v });
     for (const c of [...synergies].sort((x, y) => y.v - x.v)) if (c.v >= 0.01) reasons.push({ t: "synergy", hero: byId.get(c.id).name, v: c.v });
@@ -109,7 +128,7 @@ function advise({ allies = [], enemies = [], unavailable = [], pos = 0, pool = n
     const warnings = counters.filter((c) => c.v <= -0.015).sort((x, y) => x.v - y.v).map((c) => ({ t: "weak", hero: byId.get(c.id).name, v: c.v }));
     if (tooManyCores) warnings.push({ t: "cores", n: cores });
     if (mine && mine.games < 5) warnings.push({ t: mine.games ? "few" : "never", n: mine.games });
-    rows.push({ posShare: share, id: h.id, key: h.key, name: h.name, score, winrate: s.wr[h.id], games: s.games[h.id], me: mine, reasons: reasons.slice(0, 3), warnings: warnings.slice(0, 2) });
+    rows.push({ posShare: share, id: h.id, key: h.key, name: h.name, score, winrate: s.wr[h.id], games: s.games[h.id], me: mine, main, reasons: reasons.slice(0, 3), warnings: warnings.slice(0, 2) });
   }
   rows.sort((a, b) => b.score - a.score);
   const avoid = rows.filter((r) => r.warnings.some((w) => w.t === "weak" || w.t === "cores")).slice(-top).reverse();
